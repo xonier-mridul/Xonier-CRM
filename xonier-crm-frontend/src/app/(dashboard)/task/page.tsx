@@ -51,7 +51,7 @@ import CategoryBadge from "@/src/components/pages/task/CategoryBadge";
 import BoardView from "@/src/components/pages/task/BoardView";
 import CategoryMultiSelect from "@/src/components/pages/task/CategoryMultiSeclect";
 import { useTranslation } from "react-i18next";
-import { CheckSquare, AlertCircle, AlertTriangle, Layers, FileText, Search, Plus, X, Calendar, Inbox } from "lucide-react";
+import { CheckSquare, AlertCircle, AlertTriangle, Layers, Clock, UserX, Search, Plus, X, Calendar, Inbox } from "lucide-react";
 
 function getInitials(firstName?: string, lastName?: string): string {
   const f = firstName?.trim()?.[0] || "";
@@ -171,6 +171,7 @@ const TaskListPage = (): JSX.Element => {
 
   const [viewMode, setViewMode] = useState<ViewMode>("board");
   const [taskData, setTaskData] = useState<TaskItem[]>([]);
+  const [quickFilter, setQuickFilter] = useState<"" | "overdue" | "due_today" | "unassigned">("");
   const [statusOptions, setStatusOptions] = useState<StatusOption[]>([]);
   const [categories, setCategories] = useState<CategoryItem[]>([]);
 
@@ -509,7 +510,45 @@ const fetchTaskAll = useCallback(async (silent = false) => {
   };
 
   const colCount = showActions ? 9 : 8;
-  const hasFilters = !!(search || filterStatus || filterPriority || filterAssigned || filtrCategory.length > 0);
+
+  const todayStart = new Date();
+  todayStart.setHours(0, 0, 0, 0);
+  const todayEnd = new Date();
+  todayEnd.setHours(23, 59, 59, 999);
+
+  const isOverdueTask = (task: TaskItem) => {
+    if (!task.dueDate || task.status?.isFinal) return false;
+    const due = new Date(task.dueDate as string);
+    return !Number.isNaN(due.getTime()) && due.getTime() < todayStart.getTime();
+  };
+
+  const isDueTodayTask = (task: TaskItem) => {
+    if (!task.dueDate || task.status?.isFinal) return false;
+    const due = new Date(task.dueDate as string);
+    return (
+      !Number.isNaN(due.getTime()) &&
+      due.getTime() >= todayStart.getTime() &&
+      due.getTime() <= todayEnd.getTime()
+    );
+  };
+
+  const isUnassignedTask = (task: TaskItem) =>
+    !task.assignedTo || task.assignedTo.length === 0;
+
+  const overdueCount = taskData.filter(isOverdueTask).length;
+  const dueTodayCount = taskData.filter(isDueTodayTask).length;
+  const unassignedCount = taskData.filter(isUnassignedTask).length;
+
+  const displayedTasks = quickFilter
+    ? taskData.filter((task) => {
+        if (quickFilter === "overdue") return isOverdueTask(task);
+        if (quickFilter === "due_today") return isDueTodayTask(task);
+        if (quickFilter === "unassigned") return isUnassignedTask(task);
+        return true;
+      })
+    : taskData;
+
+  const hasFilters = !!(search || filterStatus || filterPriority || filterAssigned || filtrCategory.length > 0 || quickFilter);
 
   // Get translated priority labels
   const getPriorityLabel = (priority: string) => {
@@ -564,50 +603,57 @@ const fetchTaskAll = useCallback(async (silent = false) => {
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 mb-6">
             {[
               {
+                key: "all" as const,
                 label: t("total_tasks"),
+                subLabel: "Show all tasks",
                 value: totalCount,
                 icon: Layers,
                 accentColor: "text-cyan-600 dark:text-cyan-400 bg-cyan-50 dark:bg-cyan-950/40 border-cyan-200/60 dark:border-cyan-800/60",
-                priority: "",
               },
               {
-                label: t("priority_high"),
-                value: taskData.filter((t) => t.priority === TASK_PRIORITY.HIGH).length,
-                icon: AlertCircle,
-                accentColor: "text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/40 border-amber-200/60 dark:border-amber-800/60",
-                priority: TASK_PRIORITY.HIGH,
-              },
-              {
-                label: t("priority_urgent"),
-                value: taskData.filter((t) => t.priority === TASK_PRIORITY.URGENT).length,
+                key: "overdue" as const,
+                label: "Overdue",
+                subLabel: "Past due date",
+                value: overdueCount,
                 icon: AlertTriangle,
                 accentColor: "text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/40 border-rose-200/60 dark:border-rose-800/60",
-                priority: TASK_PRIORITY.URGENT,
               },
               {
-                label: t("this_page"),
-                value: taskData.length,
-                icon: FileText,
-                accentColor: "text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200/60 dark:border-emerald-800/60",
-                priority: "",
+                key: "due_today" as const,
+                label: "Due Today",
+                subLabel: "Needs attention today",
+                value: dueTodayCount,
+                icon: Clock,
+                accentColor: "text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/40 border-amber-200/60 dark:border-amber-800/60",
+              },
+              {
+                key: "unassigned" as const,
+                label: "Unassigned",
+                subLabel: "No owner assigned",
+                value: unassignedCount,
+                icon: UserX,
+                accentColor: "text-violet-600 dark:text-violet-400 bg-violet-50 dark:bg-violet-950/40 border-violet-200/60 dark:border-violet-800/60",
               },
             ].map((s) => {
               const Icon = s.icon;
-              const isSelected = s.priority && filterPriority === s.priority;
+              const isSelected =
+                s.key === "all" ? quickFilter === "" && !filterPriority : quickFilter === s.key;
               return (
-                <div
-                  key={s.label}
+                <button
+                  key={s.key}
+                  type="button"
                   onClick={() => {
-                    if (s.priority) {
-                      setFilterPriority(s.priority === filterPriority ? "" : s.priority);
-                      setCurrentPage(1);
+                    if (s.key === "all") {
+                      setQuickFilter("");
+                      setFilterPriority("");
+                    } else {
+                      setQuickFilter((prev) => (prev === s.key ? "" : s.key));
                     }
+                    setCurrentPage(1);
                   }}
-                  className={`flex items-center gap-3.5 p-4 rounded-2xl border transition-all ${
-                    s.priority ? "cursor-pointer hover:shadow-xs" : "cursor-default"
-                  } ${
+                  className={`text-left flex items-center gap-3.5 p-4 rounded-2xl border transition-all duration-150 cursor-pointer hover:-translate-y-0.5 hover:shadow-xs ${
                     isSelected
-                      ? "bg-cyan-50/40 dark:bg-cyan-950/20 border-cyan-300 dark:border-cyan-700 ring-2 ring-cyan-500/20 shadow-xs"
+                      ? "bg-cyan-50/40 dark:bg-cyan-950/20 border-cyan-400/70 dark:border-cyan-700 ring-2 ring-cyan-500/20 shadow-xs"
                       : "bg-slate-50/60 dark:bg-slate-800/50 border-slate-200/80 dark:border-slate-700/60 hover:border-slate-300 dark:hover:border-slate-600"
                   }`}
                 >
@@ -615,19 +661,22 @@ const fetchTaskAll = useCallback(async (silent = false) => {
                     <Icon size={18} />
                   </div>
                   <div className="min-w-0">
-                    <div className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white tabular-nums">
+                    <div className="text-2xl font-semibold tracking-tight text-slate-900 dark:text-white tabular-nums">
                       {s.value}
                     </div>
-                    <div className="text-xs text-slate-500 dark:text-slate-400 font-medium flex items-center gap-1.5 truncate">
+                    <div className="text-xs text-slate-600 dark:text-slate-300 font-medium flex items-center gap-1.5 truncate">
                       <span>{s.label}</span>
-                      {isSelected && (
-                        <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-cyan-100 dark:bg-cyan-900/50 text-cyan-700 dark:text-cyan-300">
+                      {isSelected && s.key !== "all" && (
+                        <span className="text-[10px] font-medium px-1.5 py-0.5 rounded-full bg-cyan-100 dark:bg-cyan-900/50 text-cyan-700 dark:text-cyan-300">
                           {t("active_3")}
                         </span>
                       )}
                     </div>
+                    <div className="text-[11px] text-slate-400 dark:text-slate-500 truncate">
+                      {s.subLabel}
+                    </div>
                   </div>
-                </div>
+                </button>
               );
             })}
           </div>
@@ -665,7 +714,7 @@ const fetchTaskAll = useCallback(async (silent = false) => {
             {hasFilters && (
               <button
                 type="button"
-                onClick={() => { setSearch(""); setFilterStatus(""); setFilterPriority(""); setCurrentPage(1); setFilterAssigned(""); setFiltrCategory([]); setDateFilter({ fromDate: "", toDate: "" }); }}
+                onClick={() => { setSearch(""); setFilterStatus(""); setFilterPriority(""); setQuickFilter(""); setCurrentPage(1); setFilterAssigned(""); setFiltrCategory([]); setDateFilter({ fromDate: "", toDate: "" }); }}
                 className="px-3 py-2 rounded-xl border text-xs font-semibold text-slate-600 dark:text-slate-300 bg-white dark:bg-slate-800  border-slate-200/80 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700/60 transition flex items-center gap-1.5 shadow-2xs cursor-pointer"
               >
                 <X size={13} /> {t("clear")}
@@ -677,7 +726,7 @@ const fetchTaskAll = useCallback(async (silent = false) => {
 
           {viewMode === "board" && (
             <>{(statusLoadError || categoryLoadError) ? <div role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900">Task categories or statuses could not be loaded. <button type="button" className="ml-2 font-semibold underline" onClick={() => { void fetchStatuses(); void fetchCategories(); }}>Retry</button></div> : <BoardView
-              tasks={taskData}
+              tasks={displayedTasks}
               statusOptions={statusOptions}
               canEdit={canEdit}
               canRemark={canRemark}
@@ -730,7 +779,7 @@ const fetchTaskAll = useCallback(async (silent = false) => {
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-700/60">
                     {isLoading ? (
                       Array.from({ length: 5 }).map((_, i) => <SkeletonRow key={i} cols={colCount} />)
-                    ) : taskData.length === 0 ? (
+                    ) : displayedTasks.length === 0 ? (
                       <tr>
                         <td colSpan={colCount} className="text-center py-20 text-slate-400 dark:text-slate-500">
                           <Inbox className="w-10 h-10 mb-2 mx-auto text-slate-300 dark:text-slate-600" />
@@ -745,7 +794,7 @@ const fetchTaskAll = useCallback(async (silent = false) => {
                         </td>
                       </tr>
                     ) : (
-                      taskData.map((task, i) => {
+                      displayedTasks.map((task, i) => {
                         const pri = {
                           [TASK_PRIORITY.URGENT]: {
                             cls: "bg-rose-50 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300 border-rose-200/80 dark:border-rose-800/70",

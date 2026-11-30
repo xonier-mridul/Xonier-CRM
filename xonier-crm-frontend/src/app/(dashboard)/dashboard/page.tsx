@@ -616,9 +616,9 @@ function StatCard({
   const v = useCountUp(value);
   const subParts = sub
     ? sub
-        .split("·")
-        .map((part) => part.trim())
-        .filter(Boolean)
+      .split("·")
+      .map((part) => part.trim())
+      .filter(Boolean)
     : [];
   const deltaPart = !trend ? subParts.find((p) => p.startsWith("+")) : undefined;
   const captionParts = deltaPart
@@ -626,8 +626,13 @@ function StatCard({
     : subParts;
 
   return (
-    <div className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900/95 px-5 py-4.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] hover:border-slate-300/90 dark:hover:border-slate-700 transition-colors duration-150 flex flex-col justify-between gap-2.5 min-w-0">
-      {/* Top Row: Indicator Dot + Label + Subtle Icon */}
+    <div className="group relative overflow-hidden rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900/95 px-5 py-4.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] hover:border-slate-300/90 dark:hover:border-slate-700 hover:shadow-[0_8px_24px_rgba(15,23,42,0.06)] dark:hover:shadow-black/30 hover:-translate-y-0.5 transition-all duration-200 flex flex-col justify-between gap-3 min-w-0">
+      <span
+        aria-hidden="true"
+        className="absolute inset-x-0 top-0 h-[2.5px] opacity-80"
+        style={{ backgroundColor: color }}
+      />
+      {/* Top Row: Indicator Dot + Label + Tinted Icon */}
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
           <span
@@ -635,14 +640,16 @@ function StatCard({
             style={{ backgroundColor: color }}
             aria-hidden="true"
           />
-          <p className="text-xs font-medium text-slate-500 dark:text-slate-400 truncate">
+          <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 truncate tracking-tight">
             {label}
           </p>
         </div>
-        <Icon
-          className="w-4 h-4 text-slate-400 dark:text-slate-500 flex-shrink-0"
-          strokeWidth={1.75}
-        />
+        <span
+          className="flex h-8 w-8 items-center justify-center rounded-xl flex-shrink-0 transition-transform duration-200 group-hover:scale-105"
+          style={{ backgroundColor: `${color}14`, color }}
+        >
+          <Icon className="w-4 h-4" strokeWidth={2} />
+        </span>
       </div>
 
       {/* Middle Row: Hero Value + Inline Delta / Trend */}
@@ -667,11 +674,10 @@ function StatCard({
 
         {trend ? (
           <span
-            className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md text-[11px] font-semibold flex-shrink-0 tabular-nums ${
-              trend.up
-                ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-400"
-                : "bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-400"
-            }`}
+            className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md text-[11px] font-semibold flex-shrink-0 tabular-nums ${trend.up
+              ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-400"
+              : "bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-400"
+              }`}
           >
             {trend.up ? (
               <ArrowUpRight className="w-3 h-3" />
@@ -737,33 +743,29 @@ function Card({
 }) {
   return (
     <div
-      className={`bg-white dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-5 shadow-xs hover:border-slate-300 dark:hover:border-slate-700 transition-all duration-200 flex flex-col justify-between ${className}`}
+      className={`bg-white dark:bg-slate-900/95 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-5 shadow-[0_1px_3px_rgba(15,23,42,0.03)] hover:border-slate-300/90 dark:hover:border-slate-700 hover:shadow-[0_8px_24px_rgba(15,23,42,0.05)] dark:hover:shadow-black/25 transition-all duration-200 flex flex-col justify-between ${className}`}
     >
       {(title || Icon) && (
-        <div className="flex items-center justify-between mb-5 relative z-10">
+        <div className="flex items-center justify-between gap-3 pb-3.5 mb-4 border-b border-slate-100 dark:border-slate-800/80 relative z-10">
           <div className="flex items-center gap-3 min-w-0">
             {Icon && (
-              <div className="w-9 h-9 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200/60 dark:border-slate-700/60 flex items-center justify-center flex-shrink-0 shadow-2xs">
-                <Icon className="w-4.5 h-4.5" />
+              <div className="w-9 h-9 rounded-xl bg-slate-50 dark:bg-slate-800/90 text-[#01728e] dark:text-cyan-400 border border-slate-200/70 dark:border-slate-700/60 flex items-center justify-center flex-shrink-0">
+                <Icon className="w-4 h-4" strokeWidth={2} />
               </div>
             )}
             <div className="min-w-0">
-              <h3 className="text-sm font-semibold text-slate-900 dark:text-white tracking-tight truncate">
+              <h3 className="text-[14px] font-semibold text-slate-900 dark:text-white tracking-tight truncate">
                 {title}
               </h3>
               {sub && (
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                <p className="text-[11.5px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
                   {sub}
                 </p>
               )}
             </div>
           </div>
-         
-          {action ? (
-            action
-          ) : (
-            <div className="w-1.5 h-1.5 rounded-full bg-slate-200 dark:bg-slate-800" />
-          )}
+
+          {action ?? null}
         </div>
       )}
       <div>{children}</div>
@@ -791,18 +793,17 @@ function FilterBar({
 }) {
   const { t } = useTranslation();
   return (
-    <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-800/90 border border-slate-200/80 dark:border-slate-700/60 rounded-xl p-1 shadow-2xs">
+    <div className="flex items-center gap-1 bg-slate-100/90 dark:bg-slate-800/90 border border-slate-200/80 dark:border-slate-700/60 rounded-xl p-1">
       {FILTER_OPTIONS.map((o) => {
         const isSelected = current === o.value;
         return (
           <button
             key={o.value}
             onClick={() => onChange(o.value as DashboardFilter)}
-            className={`px-3 py-1.5 rounded-lg text-xs transition-all duration-150 cursor-pointer ${
-              isSelected
-                ? "bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs font-semibold"
-                : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white font-medium"
-            }`}
+            className={`px-3 py-1.5 rounded-lg text-xs transition-all duration-150 cursor-pointer ${isSelected
+              ? "bg-white dark:bg-slate-900 text-[#01728e] dark:text-cyan-400 shadow-xs ring-1 ring-slate-200/70 dark:ring-slate-700/80 font-semibold"
+              : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white font-medium"
+              }`}
           >
             {t(o.label)}
           </button>
@@ -914,7 +915,7 @@ function DealsCard({ deals }: { deals: DealStats }) {
         <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1">
           {t("total_revenue")}
         </p>
-        <p className="text-3xl md:text-4xl font-bold tracking-tight text-slate-900 dark:text-white tabular-nums">
+        <p className="text-[26px] sm:text-[30px] font-bold tracking-tight text-slate-900 dark:text-white tabular-nums">
           {fmtMoney(deals.totalRevenue ?? 0)}
         </p>
         <div className="flex items-center gap-2 mt-1.5 text-xs text-slate-500 dark:text-slate-400">
@@ -1491,11 +1492,10 @@ function SAPlansCard({ plans }: { plans: PlanStat[] }) {
                 <p className="text-[10px] text-slate-600">{t("subs")}</p>
               </div>
               <span
-                className={`text-[9px] px-1.5 py-0.5 rounded-full font-bold ${
-                  plan.status === "active"
-                    ? "bg-emerald-500/15 text-emerald-400"
-                    : "bg-red-500/15 text-red-400"
-                }`}
+                className={`text-[9px] px-1.5 py-0.5 rounded-full font-bold ${plan.status === "active"
+                  ? "bg-emerald-500/15 text-emerald-400"
+                  : "bg-red-500/15 text-red-400"
+                  }`}
               >
                 {plan.status}
               </span>
@@ -2027,7 +2027,7 @@ function UsersCard({ users }: { users: UserStats }) {
   const { t } = useTranslation();
   return (
     <Card title={t("team_overview")} sub={t("user_distribution")} icon={Users}>
-      <div className="grid grid-cols-4 gap-2 mb-5">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-5">
         {[
           {
             label: t("total"),
@@ -2052,14 +2052,14 @@ function UsersCard({ users }: { users: UserStats }) {
         ].map((i) => (
           <div
             key={i.label}
-            className="rounded-xl p-2.5 bg-slate-50/70 dark:bg-slate-800/40 border border-slate-200/60 dark:border-slate-800/70 text-center transition-colors hover:bg-slate-100/70 dark:hover:bg-slate-800/70 flex flex-col justify-center items-center"
+            className="rounded-xl p-2.5 bg-slate-50/80 dark:bg-slate-800/40 border border-slate-200/70 dark:border-slate-800/70 text-center transition-colors hover:bg-slate-100/80 dark:hover:bg-slate-800/70 flex flex-col justify-center items-center min-w-0"
           >
             <p className="text-base md:text-lg font-bold text-slate-900 dark:text-white tabular-nums">
               <AnimNum value={i.value} />
             </p>
-            <p className="text-[10px] font-medium text-slate-500 dark:text-slate-400 mt-0.5 uppercase tracking-wider flex items-center justify-center gap-1">
-              <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: i.color }} />
-              {i.label}
+            <p className="text-[9.5px] font-semibold text-slate-500 dark:text-slate-400 mt-0.5 uppercase tracking-wide flex items-center justify-center gap-1 leading-tight max-w-full truncate">
+              <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: i.color }} />
+              <span className="truncate">{i.label}</span>
             </p>
           </div>
         ))}
@@ -2215,9 +2215,9 @@ function RatingPerformersSection({
 
     return (
       <div
-       className="flex items-center gap-3 p-2.5 rounded-xl dark:bg-slate-700/30 border dark:border-slate-700/40 border-slate-200 hover:border-slate-300 dark:hover:border-slate-600 transition-all group cursor-pointer"
-         onClick={() => router.push(`/users/${userId}`)}
-       >
+        className="flex items-center gap-3 p-2.5 rounded-xl dark:bg-slate-700/30 border dark:border-slate-700/40 border-slate-200 hover:border-slate-300 dark:hover:border-slate-600 transition-all group cursor-pointer"
+        onClick={() => router.push(`/users/${userId}`)}
+      >
         <span className="text-sm w-6 text-center flex-shrink-0 font-bold text-slate-400">
           {rank < 3 ? medals[rank] : `${rank + 1}`}
         </span>
@@ -2270,15 +2270,15 @@ function RatingPerformersSection({
       </Card>
     );
   }
-const router = useRouter();
- 
+  const router = useRouter();
+
   return (
     <div className="grid grid-cols-2 gap-4">
       <Card
         title={t("top_rated_employees")}
         sub={`${t("based_on")} ${leaderboard.minTasksRequired}+ ${t("rated_tasks")}`}
         icon={Award}
-        action={<div className="text-xs bg-cyan-100 cursor-pointer text-cyan-600 px-2 py-1 rounded-xl" onClick={()=>router.push("/rating")}>{t("all_user")}</div>}
+        action={<div className="text-xs bg-cyan-100 cursor-pointer text-cyan-600 px-2 py-1 rounded-xl" onClick={() => router.push("/rating")}>{t("all_user")}</div>}
       >
         {leaderboard.topRatedEmployees.length === 0 ? (
           <EmptyState icon={Award} message={t("no_top_performers_yet")} />
@@ -3229,7 +3229,7 @@ function CompanyAdminLayout({ d }: { d: DashboardData }) {
         </div>
       )}
 
-             {d.ratingLeaderboard && (
+      {d.ratingLeaderboard && (
         <RatingPerformersSection leaderboard={d.ratingLeaderboard} />
       )}
     </>
@@ -3500,11 +3500,11 @@ function UserLayout({ d }: { d: DashboardData }) {
 
       {((d.latestLeads && d.latestLeads.length > 0) ||
         (d.latestDeals && d.latestDeals.length > 0)) && (
-        <div className="grid grid-cols-2 gap-4">
-          {d.latestLeads && <LatestLeadsCard leads={d.latestLeads} />}
-          {d.latestDeals && <LatestDealsCard deals={d.latestDeals} />}
-        </div>
-      )}
+          <div className="grid grid-cols-2 gap-4">
+            {d.latestLeads && <LatestLeadsCard leads={d.latestLeads} />}
+            {d.latestDeals && <LatestDealsCard deals={d.latestDeals} />}
+          </div>
+        )}
 
       {d.recentActivities &&
         d.recentActivities.length > 0 &&
@@ -3595,7 +3595,7 @@ export default function UnifiedDashboardPage() {
           setCompanyTimezone(company.timezone);
         }
       })
-      .catch(() => {});
+      .catch(() => { });
     return () => {
       cancelled = true;
     };
@@ -3607,7 +3607,7 @@ export default function UnifiedDashboardPage() {
         if (showRefresh) setRefreshing(true);
         else setLoading(true);
         setError(null);
-        const res = await DashboardService.getDashboardStats({filter});
+        const res = await DashboardService.getDashboardStats({ filter });
         if (res.status === 200) {
           setData(res.data.data);
         } else {
@@ -3616,8 +3616,8 @@ export default function UnifiedDashboardPage() {
       } catch (err: any) {
         setError(
           err?.response?.data?.message ??
-            err?.message ??
-            t("error_loading_dashboard"),
+          err?.message ??
+          t("error_loading_dashboard"),
         );
       } finally {
         setLoading(false);
@@ -3694,7 +3694,7 @@ export default function UnifiedDashboardPage() {
   return (
     <div className="relative min-h-screen">
       <div className="flex flex-col gap-6">
-        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 rounded-2xl bg-white/90 dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800 px-5 py-4 shadow-[0_1px_3px_rgba(15,23,42,0.03)]">
           <div className="flex items-center gap-3.5">
             <div
               className={`w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 ${greeting.badgeClass}`}
@@ -3704,27 +3704,20 @@ export default function UnifiedDashboardPage() {
             </div>
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2.5">
-                <h1 className="text-[22px] sm:text-2xl leading-tight tracking-[-0.02em] text-slate-900 dark:text-white">
-                  <span className="font-medium text-slate-700 dark:text-slate-300">
-                    {greeting.text}
-                    {firstName ? "," : ""}
-                  </span>
-                  {firstName && (
-                    <span className="font-bold text-slate-950 dark:text-white capitalize tracking-[-0.025em]">
-                      {" "}
-                      {firstName}
-                    </span>
-                  )}
+                <h1 className="text-lg sm:text-xl font-semibold leading-snug tracking-tight text-slate-900 dark:text-white">
+                  {greeting.text}
+                  {firstName ? `, ` : ""}
+                  {firstName && <span className="capitalize">{firstName}</span>}
                 </h1>
                 <span
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-[11px] font-semibold ${rc.badge}`}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-[11px] font-medium ${rc.badge}`}
                 >
                   <RoleIcon className="w-3 h-3" />
                   {t(rc.label)}
                 </span>
               </div>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 flex items-center gap-1.5">
-                <span className="font-semibold text-[#01728e] dark:text-cyan-400">
+                <span className="font-medium text-slate-600 dark:text-slate-300">
                   {t("dashboard")}
                 </span>
                 <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">

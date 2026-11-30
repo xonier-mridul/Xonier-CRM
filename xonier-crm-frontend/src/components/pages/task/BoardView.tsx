@@ -1,7 +1,12 @@
+"use client";
+import { useEffect, useMemo, useState } from "react";
 import { BoardViewProps } from "@/src/types/task/task.types";
 import CategoryBoard from "./CategoryBoard";
 import { useTranslation } from "react-i18next";
-import { Inbox } from "lucide-react";
+import { ChevronsDownUp, ChevronsUpDown, Eye, EyeOff, Inbox, Layers } from "lucide-react";
+
+const COLLAPSE_STORAGE_KEY = "xonier_task_board_collapsed_cats";
+const HIDE_EMPTY_STORAGE_KEY = "xonier_task_board_hide_empty";
 
 export default function BoardView({
   tasks,
@@ -30,6 +35,105 @@ export default function BoardView({
   onStop,
 }: BoardViewProps) {
   const { t } = useTranslation();
+  const [selectedDeptId, setSelectedDeptId] = useState<string>("all");
+  const [hideEmptyColumns, setHideEmptyColumns] = useState<boolean>(false);
+  const [collapsedMap, setCollapsedMap] = useState<Record<string, boolean>>({});
+  const [prefsLoaded, setPrefsLoaded] = useState(false);
+
+  const categories = useMemo(() => {
+    const categoriesMap = new Map<
+      string,
+      { id: string; name: string; color: string; icon: string; count: number }
+    >();
+    tasks.forEach((task) => {
+      if (task.category) {
+        const existing = categoriesMap.get(task.category.id);
+        if (existing) {
+          existing.count += 1;
+        } else {
+          categoriesMap.set(task.category.id, {
+            id: task.category.id,
+            name: task.category.name,
+            color: task.category.color ?? "#01728e",
+            icon: task.category.icon ?? "",
+            count: 1,
+          });
+        }
+      }
+    });
+    return Array.from(categoriesMap.values());
+  }, [tasks]);
+
+  // Load persisted collapse & hide-empty preferences
+  useEffect(() => {
+    try {
+      const savedHide = localStorage.getItem(HIDE_EMPTY_STORAGE_KEY);
+      if (savedHide !== null) setHideEmptyColumns(savedHide === "true");
+      const savedCollapsed = localStorage.getItem(COLLAPSE_STORAGE_KEY);
+      if (savedCollapsed) {
+        setCollapsedMap(JSON.parse(savedCollapsed));
+        setPrefsLoaded(true);
+        return;
+      }
+    } catch {
+      // ignore storage errors
+    }
+    setPrefsLoaded(true);
+  }, []);
+
+  // Default to only first 2 departments expanded if no saved preference exists for a category
+  useEffect(() => {
+    if (!prefsLoaded || categories.length === 0) return;
+    setCollapsedMap((prev) => {
+      const hasAnySaved = Object.keys(prev).length > 0;
+      if (hasAnySaved) return prev;
+      const next: Record<string, boolean> = {};
+      categories.forEach((cat, idx) => {
+        next[cat.id] = idx >= 2;
+      });
+      return next;
+    });
+  }, [prefsLoaded, categories]);
+
+  const persistCollapsed = (next: Record<string, boolean>) => {
+    setCollapsedMap(next);
+    try {
+      localStorage.setItem(COLLAPSE_STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // ignore
+    }
+  };
+
+  const toggleCategoryCollapse = (catId: string) => {
+    persistCollapsed({
+      ...collapsedMap,
+      [catId]: !collapsedMap[catId],
+    });
+  };
+
+  const toggleHideEmpty = () => {
+    setHideEmptyColumns((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(HIDE_EMPTY_STORAGE_KEY, String(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
+
+  const allCollapsed =
+    categories.length > 0 && categories.every((c) => Boolean(collapsedMap[c.id]));
+
+  const handleToggleAll = () => {
+    const nextState = !allCollapsed;
+    const next: Record<string, boolean> = {};
+    categories.forEach((c) => {
+      next[c.id] = nextState;
+    });
+    persistCollapsed(next);
+  };
 
   if (isLoading) {
     return (
@@ -63,67 +167,162 @@ export default function BoardView({
     );
   }
 
-  const categoriesMap = new Map<string, { id: string; name: string; color: string; icon: string }>();
-  tasks.forEach((task) => {
-    if (task.category && !categoriesMap.has(task.category.id)) {
-      categoriesMap.set(task.category.id, {
-        id: task.category.id,
-        name: task.category.name,
-        color: task.category.color ?? "#01728e",
-        icon: task.category.icon ?? "",
-      });
-    }
-  });
-  const categories = Array.from(categoriesMap.values());
-
   if (categories.length === 0) {
     return (
       <div className="flex flex-col items-center justify-center py-20 text-slate-400 dark:text-slate-500">
         <Inbox className="w-12 h-12 mb-3 text-slate-300 dark:text-slate-600" />
-        <p className="text-sm font-semibold">{t("no_tasks_to_display")}</p>
+        <p className="text-sm font-medium">{t("no_tasks_to_display")}</p>
       </div>
     );
   }
 
+  const visibleCategories =
+    selectedDeptId === "all"
+      ? categories
+      : categories.filter((c) => c.id === selectedDeptId);
+
   return (
-    <div className="space-y-8">
-      {categories.map((cat) => {
-        const catStatuses = statusOptions.filter(
-          (s) => s.category?.id === cat.id || (s as any).category === cat.id,
-        );
-        const catTasks = tasks.filter((t) => t.category?.id === cat.id);
-        return (
-          <CategoryBoard
-            key={cat.id}
-            categoryId={cat.id}
-            categoryName={cat.name}
-            categoryColor={cat.color}
-            categoryIcon={cat.icon}
-            tasks={catTasks}
-            statuses={catStatuses}
-            canEdit={canEdit}
-            canRemark={canRemark}
-            canDelete={canDelete}
-            canViewTimer={canViewTimer}
-            canStartTimer={canStartTimer}
-            canPauseTimer={canPauseTimer}
-            canResumeTimer={canResumeTimer}
-            canStopTimer={canStopTimer}
-            canChangeStatus={canChangeStatus}
-            canMarkFinal={canMarkFinal}
-            deleting={deleting}
-            taskTimerMap={taskTimerMap}
-            activeTimerTaskId={activeTimerTaskId}
-            liveElapsedSeconds={liveElapsedSeconds}
-            onEdit={onEdit}
-            onDelete={onDelete}
-            onStatusChange={onStatusChange}
-            onRemark={onRemark}
-            onTimer={onTimer}
-            onStop={onStop}
-          />
-        );
-      })}
+    <div className="space-y-5">
+      {/* Top Department Jump / Filter Chips + Board Controls */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 px-3 py-2">
+        <div className="flex items-center gap-1.5 overflow-x-auto custom-scrollbar py-0.5">
+          <button
+            type="button"
+            onClick={() => setSelectedDeptId("all")}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-all duration-150 cursor-pointer ${
+              selectedDeptId === "all"
+                ? "bg-[#01728e] text-white shadow-xs"
+                : "bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200/80 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600"
+            }`}
+          >
+            <Layers size={13} />
+            <span>All Departments</span>
+            <span
+              className={`px-1.5 py-0.2 rounded-full text-[11px] tabular-nums ${
+                selectedDeptId === "all"
+                  ? "bg-white/20 text-white"
+                  : "bg-slate-100 dark:bg-slate-700 text-slate-500 dark:text-slate-300"
+              }`}
+            >
+              {tasks.length}
+            </span>
+          </button>
+
+          {categories.map((cat) => {
+            const active = selectedDeptId === cat.id;
+            return (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => {
+                  if (active) {
+                    setSelectedDeptId("all");
+                  } else {
+                    setSelectedDeptId(cat.id);
+                    if (collapsedMap[cat.id]) {
+                      persistCollapsed({ ...collapsedMap, [cat.id]: false });
+                    }
+                  }
+                }}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-all duration-150 cursor-pointer ${
+                  active
+                    ? "bg-[#01728e] text-white shadow-xs"
+                    : "bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200/80 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600"
+                }`}
+              >
+                <span
+                  className="w-2 h-2 rounded-full shrink-0"
+                  style={{ backgroundColor: active ? "#ffffff" : cat.color }}
+                />
+                <span>{cat.name}</span>
+                <span
+                  className={`px-1.5 py-0.2 rounded-full text-[11px] tabular-nums ${
+                    active
+                      ? "bg-white/20 text-white"
+                      : "bg-slate-100 dark:bg-slate-700 text-slate-500 dark:text-slate-300"
+                  }`}
+                >
+                  {cat.count}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={toggleHideEmpty}
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium transition-all duration-150 cursor-pointer border ${
+              hideEmptyColumns
+                ? "bg-cyan-50 dark:bg-cyan-950/40 text-[#01728e] dark:text-cyan-300 border-cyan-200 dark:border-cyan-800"
+                : "bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200/80 dark:border-slate-700 hover:border-slate-300"
+            }`}
+            title="Hide columns with 0 tasks"
+          >
+            {hideEmptyColumns ? <EyeOff size={13} /> : <Eye size={13} />}
+            <span>{hideEmptyColumns ? "Empty hidden" : "Hide empty"}</span>
+          </button>
+
+          {selectedDeptId === "all" && categories.length > 1 && (
+            <button
+              type="button"
+              onClick={handleToggleAll}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200/80 dark:border-slate-700 hover:border-slate-300 transition-all duration-150 cursor-pointer"
+            >
+              {allCollapsed ? <ChevronsUpDown size={13} /> : <ChevronsDownUp size={13} />}
+              <span>{allCollapsed ? "Expand all" : "Collapse all"}</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Department Swimlanes */}
+      <div className="space-y-6">
+        {visibleCategories.map((cat) => {
+          const catStatuses = statusOptions.filter(
+            (s) => s.category?.id === cat.id || (s as any).category === cat.id,
+          );
+          const catTasks = tasks.filter((t) => t.category?.id === cat.id);
+          const isCollapsed =
+            selectedDeptId === cat.id ? false : Boolean(collapsedMap[cat.id]);
+
+          return (
+            <CategoryBoard
+              key={cat.id}
+              categoryId={cat.id}
+              categoryName={cat.name}
+              categoryColor={cat.color}
+              categoryIcon={cat.icon}
+              tasks={catTasks}
+              statuses={catStatuses}
+              isCollapsed={isCollapsed}
+              onToggleCollapse={() => toggleCategoryCollapse(cat.id)}
+              hideEmptyColumns={hideEmptyColumns}
+              canEdit={canEdit}
+              canRemark={canRemark}
+              canDelete={canDelete}
+              canViewTimer={canViewTimer}
+              canStartTimer={canStartTimer}
+              canPauseTimer={canPauseTimer}
+              canResumeTimer={canResumeTimer}
+              canStopTimer={canStopTimer}
+              canChangeStatus={canChangeStatus}
+              canMarkFinal={canMarkFinal}
+              deleting={deleting}
+              taskTimerMap={taskTimerMap}
+              activeTimerTaskId={activeTimerTaskId}
+              liveElapsedSeconds={liveElapsedSeconds}
+              onEdit={onEdit}
+              onDelete={onDelete}
+              onStatusChange={onStatusChange}
+              onRemark={onRemark}
+              onTimer={onTimer}
+              onStop={onStop}
+            />
+          );
+        })}
+      </div>
     </div>
   );
 }

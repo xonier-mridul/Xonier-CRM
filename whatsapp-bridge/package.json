@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "start": "node --env-file=.env src/server.mjs",
+    "start": "node --watch --env-file=.env src/server.mjs",
     "test": "node --test test/*.test.mjs",
     "check": "node --check src/server.mjs"
   },

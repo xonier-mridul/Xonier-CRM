@@ -934,7 +934,7 @@ const isSuperAdmin = auth.user?.userRole?.some(
                           } flex items-center gap-2.5 px-3 py-2 text-sm rounded-md hover:bg-cyan-600/5 transition-all`}
                       >
                         <SubDot />
-                        {t("agents", { defaultValue: "Agents" })}
+                        {t("reports", { defaultValue: "Reports" })}
                       </Link>
                     </li>}
                     {(hasPermission(PERMISSIONS.readEnquiry)&&  (hasFeature(FEATURES.CRM))) && <li>

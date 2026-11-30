@@ -13,6 +13,8 @@ test('saved phone name wins; unsaved contacts show the mapped international numb
 });
 test('groups retain their subject; numeric group ids are hidden', () => {
   assert.equal(displayContact({jid:'120000@g.us',name:'Sales Team'}).name,'Sales Team');
+  assert.equal(displayContact({jid:'120000@g.us',subject:'AI Community Ghaziabad'}).name,'AI Community Ghaziabad');
+  assert.equal(displayContact({jid:'120000@g.us',name:'120000',profilePicUrl:'https://pps.whatsapp.net/g.jpg'}).profilePicUrl,'https://pps.whatsapp.net/g.jpg');
   assert.equal(displayContact({jid:'120000@g.us',name:'120000'}).name,'WhatsApp group');
 });
 
@@ -69,4 +71,32 @@ test('PN and LID chats become one conversation with latest preview; equal names 
   assert.equal(rows.length,4);
   assert.equal(rows[0].jid,'919876543210@s.whatsapp.net');
   assert.equal(rows[0].preview,'latest');
+});
+
+test('resolveSenders maps group participant LIDs and PNs to international phone numbers and saved names', async () => {
+  const { ContactDirectory } = await import('../src/contacts.mjs');
+  const records = [];
+  const matches = (row, filter) => Object.entries(filter).every(([key, value]) => {
+    if (key === '$or') return value.some(clause => matches(row, clause));
+    return value?.$in ? value.$in.includes(row[key]) : row[key] === value;
+  });
+  const collection = {
+    find: filter => ({ toArray: async () => records.filter(row => matches(row, filter)).map(row => ({...row})) }),
+    bulkWrite: async ops => {
+      for (const { updateOne: { filter, update } } of ops) {
+        let row = records.find(row => matches(row, filter));
+        if (!row) { row = { ...update.$setOnInsert }; records.push(row); }
+        Object.assign(row, update.$set);
+      }
+    },
+  };
+  const directory = new ContactDirectory(collection);
+  const lid = '999888777666@lid', pn = '919811223344@s.whatsapp.net';
+  await directory.absorb('one', [{ id: pn, name: 'Rahul Sharma' }, { id: '555444333@lid', phoneNumber: '919900112233@s.whatsapp.net', notify: 'Shivay Lamba' }]);
+  await directory.map('one', [{ lid, pn }]);
+  const resolved = await directory.resolveSenders('one', [lid, '555444333@lid', '919900112233@s.whatsapp.net']);
+  assert.deepEqual(resolved.get(lid), { phone: '+919811223344', savedName: 'Rahul Sharma', pushName: null });
+  assert.deepEqual(resolved.get('555444333@lid'), { phone: '+919900112233', savedName: null, pushName: 'Shivay Lamba' });
+  assert.deepEqual(resolved.get('919900112233@s.whatsapp.net'), { phone: '+919900112233', savedName: null, pushName: 'Shivay Lamba' });
+  assert.equal(phoneFromJid('+919811223344'), '+919811223344');
 });

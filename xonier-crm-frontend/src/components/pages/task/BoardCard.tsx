@@ -207,11 +207,10 @@ function BoardCard({
 
           {/* Due Date */}
           {task.dueDate && (
-            <span className={`text-[10px] font-medium flex items-center gap-1 shrink-0 ${
-              isOverdue
-                ? "text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/40 px-1.5 py-0.5 rounded font-semibold"
-                : "text-slate-400 dark:text-slate-500"
-            }`}>
+            <span className={`text-[10px] font-medium flex items-center gap-1 shrink-0 ${isOverdue
+              ? "text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/40 px-1.5 py-0.5 rounded font-semibold"
+              : "text-slate-400 dark:text-slate-500"
+              }`}>
               {isOverdue ? <AlertCircle className="w-3 h-3 text-rose-500" /> : <Calendar className="w-3 h-3 text-slate-400" />}
               {new Date(task.dueDate).toLocaleDateString("en-GB", { day: "2-digit", month: "short" })}
             </span>

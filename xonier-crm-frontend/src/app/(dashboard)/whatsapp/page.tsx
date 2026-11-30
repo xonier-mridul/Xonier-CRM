@@ -8,13 +8,14 @@ import { useSearchParams } from "next/navigation";
 import { RootState } from "@/src/store";
 import api from "@/src/lib/axios";
 import { FaWhatsapp } from "react-icons/fa";
-import { ArrowLeft, Check, CheckCheck, Download, FileText, Film, Image as ImageIcon, Info, Loader2, MessageCircle, Music, Paperclip, Pencil, Phone, RefreshCw, Send, Unplug, Search, X } from "lucide-react";
+import { ArrowLeft, Check, CheckCheck, Download, FileText, Film, Image as ImageIcon, Info, Loader2, MessageCircle, Music, Paperclip, Pencil, Phone, RefreshCw, Send, Unplug, Search, Users, X } from "lucide-react";
 import ConfirmPopup from "@/src/components/ui/ConfirmPopup";
 
 type Connection = { owner?: string; ownerName?: string; phone?: string; status: string; error?: string; qr?: string; qrExpiresAt?: number };
-type Chat = { jid: string; name: string; preview?: string; timestamp: number; phone?: string | null; unreadCount?: number; profilePicUrl?: string | null };
+type Chat = { jid: string; name: string; preview?: string; timestamp: number; phone?: string | null; unreadCount?: number; profilePicUrl?: string | null; participantCount?: number | null };
 type Contact = { jid: string; name: string | null; phone: string | null; profilePicUrl?: string | null };
-type ContactProfile = { jid: string; name: string; phone: string | null; profilePicUrl?: string | null; about?: string | null };
+type GroupParticipant = { jid: string; phone: string | null; name: string | null; admin?: string | null };
+type ContactProfile = { jid: string; name: string; phone: string | null; profilePicUrl?: string | null; about?: string | null; isGroup?: boolean; participantCount?: number | null; participants?: GroupParticipant[] };
 type Message = {
   messageId: string;
   text: string;
@@ -24,6 +25,9 @@ type Message = {
   status: number;
   edited?: boolean;
   editedAt?: number;
+  senderJid?: string | null;
+  senderPhone?: string | null;
+  senderName?: string | null;
   fileName?: string | null;
   mimeType?: string | null;
   fileSize?: number | null;
@@ -49,6 +53,14 @@ const errorMessage = (error: unknown) => axios.isAxiosError(error)
 const time = (value: number) => value ? new Date(value * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
 const statusLabel: Record<string, string> = { qr: "Scan QR", connecting: "Connecting…", connected: "Connected", reconnecting: "Reconnecting…", disconnected: "Disconnected", error: "Connection needs attention" };
 const avatarColor = (value: string) => ["bg-emerald-100 text-emerald-800", "bg-teal-100 text-teal-800", "bg-amber-100 text-amber-800", "bg-sky-100 text-sky-800", "bg-violet-100 text-violet-800"][Array.from(value).reduce((sum, char) => sum + char.charCodeAt(0), 0) % 5];
+const senderTextColor = (value: string) => [
+  "text-emerald-700 dark:text-emerald-400",
+  "text-sky-700 dark:text-sky-400",
+  "text-violet-700 dark:text-violet-400",
+  "text-amber-700 dark:text-amber-400",
+  "text-rose-700 dark:text-rose-400",
+  "text-teal-700 dark:text-teal-400",
+][Array.from(value).reduce((sum, char) => sum + char.charCodeAt(0), 0) % 6];
 function ChatAvatar({ name, src, size = "md" }: { name: string; src?: string | null; size?: "md" | "lg" | "profile" }) {
   const initials = name.replace(/^\+/, "").split(/\s+/).slice(0, 2).map(part => part[0]).join("").toUpperCase() || "?";
   const dimensions = size === "profile" ? "h-36 w-36 text-4xl" : size === "lg" ? "h-12 w-12 text-sm" : "h-11 w-11 text-xs";
@@ -70,6 +82,7 @@ function WhatsAppInbox() {
   const [selected, setSelected] = useState<Chat | null>(null);
   const [profileOpen, setProfileOpen] = useState(false);
   const [profileAbout, setProfileAbout] = useState<string | null>(null);
+  const [profileParticipants, setProfileParticipants] = useState<GroupParticipant[]>([]);
   const [profileLoading, setProfileLoading] = useState(false);
   const [profileError, setProfileError] = useState("");
   const [messages, setMessages] = useState<Message[]>([]);
@@ -113,6 +126,7 @@ function WhatsAppInbox() {
   useEffect(() => {
     setProfileOpen(false);
     setProfileAbout(null);
+    setProfileParticipants([]);
     setProfileError("");
     setAttachment(null);
     setAttachMenuOpen(false);
@@ -185,6 +199,13 @@ function WhatsAppInbox() {
           setChats(result.data);
           setChatsLoaded(true);
           setChatError("");
+          setSelected(current => {
+            if (!current) return current;
+            const match = result.data.find(item => item.jid === current.jid);
+            if (!match) return current;
+            if (match.name === current.name && match.profilePicUrl === current.profilePicUrl && match.phone === current.phone && match.participantCount === current.participantCount) return current;
+            return { ...current, name: match.name || current.name, profilePicUrl: match.profilePicUrl || current.profilePicUrl, phone: match.phone || current.phone, participantCount: match.participantCount ?? current.participantCount };
+          });
         }
       } catch (err) {
         if (!controller.signal.aborted && !axios.isCancel(err)) setChatError(errorMessage(err));
@@ -226,7 +247,7 @@ function WhatsAppInbox() {
   useEffect(() => {
     if (!selected || !own) return;
     setChats(current => current.map(chat => chat.jid === selected.jid ? { ...chat, unreadCount: 0 } : chat));
-    void api.post("/whatsapp/chats/read", { jid: selected.jid }).catch(() => {});
+    void api.post("/whatsapp/chats/read", { jid: selected.jid }).catch(() => { });
   }, [selected, own]);
 
   useEffect(() => { bottom.current?.scrollIntoView({ behavior: "smooth", block: "nearest" }); }, [messages.length]);
@@ -409,14 +430,14 @@ function WhatsAppInbox() {
         requestId: sendAttempt.current.requestId,
         ...(attachment
           ? {
-              media: {
-                data: attachment.data,
-                mimeType: attachment.mimeType,
-                fileName: attachment.fileName,
-                fileSize: attachment.fileSize,
-                kind: attachment.kind,
-              },
-            }
+            media: {
+              data: attachment.data,
+              mimeType: attachment.mimeType,
+              fileName: attachment.fileName,
+              fileSize: attachment.fileSize,
+              kind: attachment.kind,
+            },
+          }
           : {}),
       });
       sendAttempt.current = null;
@@ -433,20 +454,21 @@ function WhatsAppInbox() {
   };
   const openProfile = async () => {
     if (!selected) return;
-    setProfileOpen(true); setProfileLoading(true); setProfileError(""); setProfileAbout(null);
+    setProfileOpen(true); setProfileLoading(true); setProfileError(""); setProfileAbout(null); setProfileParticipants([]);
     try {
       const result = await api.get<ContactProfile>("/whatsapp/profile", { params: { jid: selected.jid, ...(owner ? { owner } : {}) } });
       if (selected.jid === result.data.jid) {
         setProfileAbout(result.data.about || null);
-        setSelected(current => current?.jid === result.data.jid ? { ...current, name: result.data.name || current.name, phone: result.data.phone || current.phone, profilePicUrl: result.data.profilePicUrl || current.profilePicUrl } : current);
+        setProfileParticipants(result.data.participants || []);
+        setSelected(current => current?.jid === result.data.jid ? { ...current, name: result.data.name || current.name, phone: result.data.phone || current.phone, profilePicUrl: result.data.profilePicUrl || current.profilePicUrl, participantCount: result.data.participantCount ?? current.participantCount } : current);
       }
-    } catch { setProfileError("About information could not be loaded."); }
+    } catch { setProfileError("Profile details could not be loaded."); }
     finally { setProfileLoading(false); }
   };
   const visibleError = error || connectionError || (chatError && `Could not load chats. ${chatError}`)
     || (selected && messageError && `Could not load messages. ${messageError}`);
   const qrValid = Boolean(connection.qr && connection.qrExpiresAt && connection.qrExpiresAt > clock);
-  const canSend = own && connection.status === "connected" && selected && !selected.jid.endsWith("@g.us");
+  const canSend = own && connection.status === "connected" && Boolean(selected);
 
   return (
     // The dashboard supplies 1.5rem padding; offset 0.5rem for a 1rem page gutter.
@@ -518,47 +540,97 @@ function WhatsAppInbox() {
             </>;
           })()}</div> : null}
           {view === "chats" && <div className="flex-1 overflow-y-auto">{(() => {
-              const filtered = chats.filter(chat => !query || `${chat.name} ${chat.jid} ${chat.phone ?? ""}`.toLowerCase().includes(query.toLowerCase()));
-              const extra = query.length >= 2 ? contactSuggestions.filter(c =>
-                !filtered.some(chat => chat.jid === c.jid || (c.phone && chat.jid === `${c.phone.slice(1)}@s.whatsapp.net`))
-              ) : [];
-              const matchedChat = (c: Contact) => chats.find(chat => chat.jid === c.jid || (c.phone && chat.jid === `${c.phone.slice(1)}@s.whatsapp.net`));
-              return (<>
-                {filtered.map(chat => <button key={chat.jid} onClick={() => { generation.current += 1; setSelected(chat); setMessageError(""); setMessages(messageCache.current.get(messageKey(chat.jid)) ?? []); setText(""); }} className={`flex w-full items-center gap-3 px-4 text-left transition-colors ${selected?.jid === chat.jid ? "bg-[#f0f2f5] dark:bg-slate-700" : "hover:bg-[#f5f6f6] dark:hover:bg-slate-700/60"}`}><ChatAvatar name={chat.name} src={chat.profilePicUrl} /><div className="min-w-0 flex-1 border-b border-[#f0f2f5] py-3.5 dark:border-slate-700"><div className="flex items-baseline justify-between gap-2"><span className={`truncate text-[15px] ${chat.unreadCount ? "font-semibold" : "font-medium"}`}>{chat.name}</span><span className={`shrink-0 text-[11px] ${chat.unreadCount ? "font-semibold text-[#00a884]" : "text-[#667781] dark:text-slate-400"}`}>{time(chat.timestamp)}</span></div><div className="mt-1 flex items-center justify-between gap-2"><p className={`truncate text-[13px] ${chat.unreadCount ? "text-[#3b4a54] dark:text-slate-200" : "text-[#667781] dark:text-slate-400"}`}>{chat.preview || chat.jid.split("@")[0]}</p>{Boolean(chat.unreadCount) && <span aria-label={`${chat.unreadCount} unread messages`} className="flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-[#25d366] px-1.5 text-[11px] font-semibold text-white">{chat.unreadCount! > 99 ? "99+" : chat.unreadCount}</span>}</div></div></button>)}
-                {extra.length > 0 && (<>
-                  <p className="border-t border-slate-100 px-4 py-2 text-xs font-semibold uppercase tracking-wide text-slate-400 dark:border-slate-700">Saved Contacts</p>
-                  {extra.map(c => { const found = matchedChat(c); const item: Chat = found || { jid: c.jid, name: c.name || c.phone || c.jid.split("@")[0], phone: c.phone, timestamp: 0 }; return (
+            const filtered = chats.filter(chat => !query || `${chat.name} ${chat.jid} ${chat.phone ?? ""}`.toLowerCase().includes(query.toLowerCase()));
+            const extra = query.length >= 2 ? contactSuggestions.filter(c =>
+              !filtered.some(chat => chat.jid === c.jid || (c.phone && chat.jid === `${c.phone.slice(1)}@s.whatsapp.net`))
+            ) : [];
+            const matchedChat = (c: Contact) => chats.find(chat => chat.jid === c.jid || (c.phone && chat.jid === `${c.phone.slice(1)}@s.whatsapp.net`));
+            return (<>
+              {filtered.map(chat => <button key={chat.jid} onClick={() => { generation.current += 1; setSelected(chat); setMessageError(""); setMessages(messageCache.current.get(messageKey(chat.jid)) ?? []); setText(""); }} className={`flex w-full items-center gap-3 px-4 text-left transition-colors ${selected?.jid === chat.jid ? "bg-[#f0f2f5] dark:bg-slate-700" : "hover:bg-[#f5f6f6] dark:hover:bg-slate-700/60"}`}><ChatAvatar name={chat.name} src={chat.profilePicUrl} /><div className="min-w-0 flex-1 border-b border-[#f0f2f5] py-3.5 dark:border-slate-700"><div className="flex items-baseline justify-between gap-2"><span className={`truncate text-[15px] ${chat.unreadCount ? "font-semibold" : "font-medium"}`}>{chat.name}</span><span className={`shrink-0 text-[11px] ${chat.unreadCount ? "font-semibold text-[#00a884]" : "text-[#667781] dark:text-slate-400"}`}>{time(chat.timestamp)}</span></div><div className="mt-1 flex items-center justify-between gap-2"><p className={`truncate text-[13px] ${chat.unreadCount ? "text-[#3b4a54] dark:text-slate-200" : "text-[#667781] dark:text-slate-400"}`}>{chat.preview || (chat.jid.endsWith("@g.us") ? "Group conversation" : chat.jid.split("@")[0])}</p>{Boolean(chat.unreadCount) && <span aria-label={`${chat.unreadCount} unread messages`} className="flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-[#25d366] px-1.5 text-[11px] font-semibold text-white">{chat.unreadCount! > 99 ? "99+" : chat.unreadCount}</span>}</div></div></button>)}
+              {extra.length > 0 && (<>
+                <p className="border-t border-slate-100 px-4 py-2 text-xs font-semibold uppercase tracking-wide text-slate-400 dark:border-slate-700">Saved Contacts</p>
+                {extra.map(c => {
+                  const found = matchedChat(c); const item: Chat = found || { jid: c.jid, name: c.name || c.phone || c.jid.split("@")[0], phone: c.phone, timestamp: 0 }; return (
                     <button key={c.jid} onClick={() => { generation.current += 1; setSelected(item); setMessageError(""); setMessages(messageCache.current.get(messageKey(item.jid)) ?? []); setText(""); }} className={`flex w-full items-center gap-3 border-b border-slate-100 p-4 text-left dark:border-slate-700 ${selected?.jid === item.jid ? "bg-emerald-50 dark:bg-emerald-950/40" : "hover:bg-slate-50 dark:hover:bg-slate-700"}`}><ChatAvatar name={item.name} src={item.profilePicUrl || c.profilePicUrl} /><div className="min-w-0"><p className="truncate font-medium">{item.name}</p><p className="mt-1 text-xs text-slate-400">{c.phone ?? ""}{!found ? " · Saved contact" : ""}</p></div></button>
-                  ); })}
-                </>)}
-                {!filtered.length && !extra.length && <p className="p-5 text-center text-sm text-slate-500">{chatError ? "Chats could not load. Refresh to retry."
-                  : !chatsLoaded ? "Loading chats…"
+                  );
+                })}
+              </>)}
+              {!filtered.length && !extra.length && <p className="p-5 text-center text-sm text-slate-500">{chatError ? "Chats could not load. Refresh to retry."
+                : !chatsLoaded ? "Loading chats…"
                   : viewedConnection?.status === "connected" ? "Chats are synching... New messages will appear here."
-                  : "Connect WhatsApp to see synced chats."}</p>}
-              </>);
-            })()}</div>}
+                    : "Connect WhatsApp to see synced chats."}</p>}
+            </>);
+          })()}</div>}
         </aside>
         <div className={`${selected ? "flex" : "hidden md:flex"} relative min-h-0 min-w-0 flex-col`}>
           {profileOpen && selected ? <div className="absolute inset-0 z-20 flex flex-col bg-white dark:bg-slate-900">
-            <div className="flex h-[60px] shrink-0 items-center gap-3 border-b border-slate-200 px-5 dark:border-slate-700"><button type="button" onClick={() => setProfileOpen(false)} aria-label="Close contact profile" className="rounded-full p-2 text-slate-500 transition-colors hover:bg-slate-100 dark:hover:bg-slate-800"><X size={19} /></button><div><p className="text-sm font-semibold">Contact info</p><p className="text-xs text-slate-500 dark:text-slate-400">WhatsApp profile</p></div></div>
+            <div className="flex h-[60px] shrink-0 items-center gap-3 border-b border-slate-200 px-5 dark:border-slate-700"><button type="button" onClick={() => setProfileOpen(false)} aria-label="Close contact profile" className="rounded-full p-2 text-slate-500 transition-colors hover:bg-slate-100 dark:hover:bg-slate-800"><X size={19} /></button><div><p className="text-sm font-semibold">{selected.jid.endsWith("@g.us") ? "Group info" : "Contact info"}</p><p className="text-xs text-slate-500 dark:text-slate-400">WhatsApp profile</p></div></div>
             <div className="flex-1 overflow-y-auto bg-[#f7f9fa] px-5 py-8 dark:bg-slate-950">
               <div className="mx-auto flex max-w-lg flex-col items-center rounded-2xl border border-slate-200 bg-white px-6 py-8 text-center dark:border-slate-700 dark:bg-slate-900">
                 <ChatAvatar name={selected.name} src={selected.profilePicUrl} size="profile" />
                 <h2 className="mt-5 max-w-full break-words text-2xl font-semibold tracking-tight">{selected.name}</h2>
-                <p className="mt-1 flex items-center gap-2 text-sm text-slate-500 dark:text-slate-400"><Phone size={14} />{selected.phone || selected.jid.split("@")[0]}</p>
+                <p className="mt-1 flex items-center gap-2 text-sm text-slate-500 dark:text-slate-400">
+                  {selected.jid.endsWith("@g.us") ? <Users size={14} /> : <Phone size={14} />}
+                  {selected.jid.endsWith("@g.us")
+                    ? (selected.participantCount ? `Group · ${selected.participantCount} members` : (selected.phone || "Group conversation"))
+                    : (selected.phone || selected.jid.split("@")[0])}
+                </p>
               </div>
               <div className="mx-auto mt-4 max-w-lg rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-700 dark:bg-slate-900">
-                <div className="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[#008069]"><Info size={15} />About</div>
-                <p className="whitespace-pre-wrap break-words text-sm leading-6 text-slate-700 dark:text-slate-200">{profileLoading ? "Loading profile…" : profileError || profileAbout || "No about information available."}</p>
+                <div className="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[#008069]"><Info size={15} />{selected.jid.endsWith("@g.us") ? "Group description" : "About"}</div>
+                <p className="whitespace-pre-wrap break-words text-sm leading-6 text-slate-700 dark:text-slate-200">{profileLoading ? "Loading profile…" : profileError || profileAbout || (selected.jid.endsWith("@g.us") ? "No group description available." : "No about information available.")}</p>
               </div>
+              {selected.jid.endsWith("@g.us") && profileParticipants.length > 0 && (
+                <div className="mx-auto mt-4 max-w-lg rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-700 dark:bg-slate-900">
+                  <div className="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[#008069]">
+                    <Users size={15} />{profileParticipants.length} {profileParticipants.length === 1 ? "Member" : "Members"}
+                  </div>
+                  <div className="max-h-72 divide-y divide-slate-100 overflow-y-auto dark:divide-slate-800">
+                    {profileParticipants.map(p => {
+                      const primary = p.name || p.phone || p.jid.split("@")[0];
+                      return (
+                        <div key={p.jid} className="flex items-center justify-between gap-3 py-2.5 text-sm">
+                          <div className="flex min-w-0 items-center gap-2.5">
+                            <ChatAvatar name={primary} />
+                            <div className="min-w-0">
+                              <p className="truncate font-medium text-slate-800 dark:text-slate-100">{primary}</p>
+                              {p.phone && p.name && <p className="truncate text-xs text-slate-500 dark:text-slate-400">{p.phone}</p>}
+                            </div>
+                          </div>
+                          {p.admin && (
+                            <span className="shrink-0 rounded-md bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-[#008069] dark:bg-emerald-950/60 dark:text-emerald-300">
+                              Group Admin
+                            </span>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
-          </div> : selected ? <><div className="flex h-[72px] shrink-0 items-center gap-3 border-b border-[#e9edef] bg-[#f0f2f5] px-4 dark:border-slate-700 dark:bg-slate-800"><button onClick={() => { generation.current += 1; setSelected(null); }} className="rounded-full p-1 text-[#54656f] md:hidden" aria-label="Back to chats"><ArrowLeft size={20} /></button><button type="button" onClick={() => void openProfile()} title="View contact profile" className="flex min-w-0 flex-1 items-center gap-3 rounded-lg text-left transition-colors hover:bg-white/60 dark:hover:bg-slate-700"><ChatAvatar name={selected.name} src={selected.profilePicUrl} /><span className="min-w-0"><span className="block truncate text-[15px] font-semibold">{selected.name}</span><span className="block truncate text-xs text-[#667781] dark:text-slate-400">{selected.phone || (selected.jid.endsWith("@g.us") ? "Group conversation" : selected.jid.split("@")[0])}</span></span></button>{!own && <span className="text-xs text-slate-500">Admin view</span>}</div>
+          </div> : selected ? <><div className="flex h-[72px] shrink-0 items-center gap-3 border-b border-[#e9edef] bg-[#f0f2f5] px-4 dark:border-slate-700 dark:bg-slate-800"><button onClick={() => { generation.current += 1; setSelected(null); }} className="rounded-full p-1 text-[#54656f] md:hidden" aria-label="Back to chats"><ArrowLeft size={20} /></button><button type="button" onClick={() => void openProfile()} title={selected.jid.endsWith("@g.us") ? "View group info" : "View contact profile"} className="flex min-w-0 flex-1 items-center gap-3 rounded-lg text-left transition-colors hover:bg-white/60 dark:hover:bg-slate-700"><ChatAvatar name={selected.name} src={selected.profilePicUrl} /><span className="min-w-0"><span className="block truncate text-[15px] font-semibold">{selected.name}</span><span className="block truncate text-xs text-[#667781] dark:text-slate-400">{selected.jid.endsWith("@g.us") ? (selected.participantCount ? `Group · ${selected.participantCount} members · click for group info` : "Group conversation · click for group info") : (selected.phone || selected.jid.split("@")[0])}</span></span></button>{!own && <span className="text-xs text-slate-500">Admin view</span>}</div>
             <div className="flex-1 space-y-2 overflow-y-auto bg-[#efeae2] px-4 py-5 sm:px-8 dark:bg-[#111b21]" style={{ backgroundImage: "radial-gradient(rgba(120,110,95,0.08) 0.7px, transparent 0.7px)", backgroundSize: "20px 20px" }}>
               {messages.map(message => {
+                const isGroup = selected.jid.endsWith("@g.us");
                 const canEditThis = canSend && message.fromMe && (message.type === "text" || Boolean(message.text));
+                const senderKey = message.senderPhone || message.senderJid || message.senderName || "";
+                const showGroupSender = isGroup && !message.fromMe && Boolean(message.senderPhone || message.senderName || message.senderJid);
                 return (
                   <div key={message.messageId} className={`group flex ${message.fromMe ? "justify-end" : "justify-start"}`}>
                     <div className={`relative max-w-[88%] rounded-lg px-3 py-2 shadow-[0_1px_1px_rgba(0,0,0,0.08)] sm:max-w-[72%] ${message.fromMe ? "rounded-tr-sm bg-[#d9fdd3] dark:bg-[#005c4b]" : "rounded-tl-sm bg-white dark:bg-[#202c33]"}`}>
+                      {showGroupSender && (
+                        <div className="mb-1 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+                          <span className={`truncate text-[12.5px] font-semibold leading-tight ${senderTextColor(senderKey)}`}>
+                            {message.senderPhone || message.senderName || "Group participant"}
+                          </span>
+                          {message.senderPhone && message.senderName && message.senderName !== message.senderPhone && (
+                            <span className="truncate text-[11px] font-normal text-[#667781] dark:text-slate-400">
+                              ~{message.senderName}
+                            </span>
+                          )}
+                        </div>
+                      )}
                       {canEditThis && (
                         <button
                           type="button"
@@ -734,14 +806,14 @@ function WhatsAppInbox() {
                             setAttachment((prev) =>
                               prev
                                 ? {
-                                    ...prev,
-                                    kind:
-                                      prev.kind === "document"
-                                        ? prev.mimeType.startsWith("image/")
-                                          ? "image"
-                                          : "video"
-                                        : "document",
-                                  }
+                                  ...prev,
+                                  kind:
+                                    prev.kind === "document"
+                                      ? prev.mimeType.startsWith("image/")
+                                        ? "image"
+                                        : "video"
+                                      : "document",
+                                }
                                 : null
                             )
                           }
@@ -855,15 +927,13 @@ function WhatsAppInbox() {
                 placeholder={
                   !own
                     ? "Admin view: replies are sent by the account owner"
-                    : selected.jid.endsWith("@g.us")
-                    ? "Group conversations are read only"
                     : connection.status !== "connected"
-                    ? "Reconnect WhatsApp to reply"
-                    : editingMessage
-                    ? "Edit your message…"
-                    : attachment
-                    ? "Add a caption (optional)…"
-                    : "Type a message"
+                      ? "Reconnect WhatsApp to reply"
+                      : editingMessage
+                        ? "Edit your message…"
+                        : attachment
+                          ? "Add a caption (optional)…"
+                          : "Type a message"
                 }
                 className="min-w-0 flex-1 resize-none overflow-y-auto rounded-lg bg-white px-4 py-3 text-[14px] leading-[1.4] outline-none placeholder:text-[#667781] focus:ring-1 focus:ring-[#00a884] dark:bg-[#2a3942] disabled:opacity-60 max-h-32"
               />

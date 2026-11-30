@@ -1,15 +1,23 @@
 // WhatsApp LIDs are opaque identifiers. They must never be displayed as phone numbers.
 export function phoneFromJid(jid) {
   if (typeof jid !== 'string') return null;
-  const match = /^(\d{7,15})(?::\d+)?@s\.whatsapp\.net$/.exec(jid);
-  return match ? `+${match[1]}` : null;
+  const pnMatch = /^(\d{7,15})(?::\d+)?@s\.whatsapp\.net$/.exec(jid);
+  if (pnMatch) return `+${pnMatch[1]}`;
+  const plusMatch = /^\+(\d{7,15})$/.exec(jid);
+  return plusMatch ? `+${plusMatch[1]}` : null;
+}
+export function pnJidFromValue(value) {
+  const phone = phoneFromJid(value);
+  return phone ? `${phone.slice(1)}@s.whatsapp.net` : null;
 }
 export function displayContact(chat, contact = {}) {
   const phone = phoneFromJid(contact.phoneNumber) || phoneFromJid(chat.jid);
   const legacyId = chat.jid.split('@')[0];
   const savedName = typeof contact.name === 'string' ? contact.name.trim() : '';
   const group = chat.jid.endsWith('@g.us');
-  const groupName = typeof chat.name === 'string' && chat.name !== legacyId ? chat.name : '';
+  const rawName = typeof chat.name === 'string' && chat.name.trim() && chat.name !== legacyId ? chat.name.trim() : '';
+  const rawSubject = typeof chat.subject === 'string' && chat.subject.trim() && chat.subject !== legacyId ? chat.subject.trim() : '';
+  const groupName = rawName || rawSubject;
   return { ...chat, phone, profilePicUrl: contact.profilePicUrl || chat.profilePicUrl || null, name: group ? groupName || 'WhatsApp group' : savedName || phone || 'Contact syncing…' };
 }
 
@@ -43,6 +51,8 @@ export class ContactDirectory {
           previous.push(...phoneRows);
         }
         const name = typeof contact.name === 'string' && contact.name.trim() ? contact.name.trim() : previous.find(r => r.name)?.name;
+        const rawNotify = [contact.notify, contact.verifiedName].find(v => typeof v === 'string' && v.trim());
+        const notify = rawNotify ? rawNotify.trim() : previous.find(r => r.notify)?.notify;
         const profilePicUrl = typeof contact.profilePicUrl === 'string' && /^https:\/\//i.test(contact.profilePicUrl)
           ? contact.profilePicUrl
           : typeof contact.imgUrl === 'string' && /^https:\/\//i.test(contact.imgUrl) ? contact.imgUrl : undefined;
@@ -51,8 +61,10 @@ export class ContactDirectory {
           ops.set(jid, {
             ...(prev.phoneNumber || phoneNumber ? { phoneNumber: phoneNumber || prev.phoneNumber } : {}),
             ...(name !== undefined || prev.name !== undefined ? { name: name ?? prev.name } : {}),
+            ...(notify !== undefined || prev.notify !== undefined ? { notify: notify ?? prev.notify } : {}),
             ...(profilePicUrl || prev.profilePicUrl ? { profilePicUrl: profilePicUrl || prev.profilePicUrl } : {}),
             ...(typeof contact.status === 'string' ? { about: contact.status } : {}),
+            ...(contact.groupOnly === false ? { groupOnly: false } : {}),
           });
         }
       }
@@ -60,7 +72,10 @@ export class ContactDirectory {
         await this.collection.bulkWrite([...ops.entries()].map(([jid, setFields]) => ({
           updateOne: {
             filter: { sid, jid },
-            update: { ...(Object.keys(setFields).length ? { $set: setFields } : {}), $setOnInsert: { sid, jid } },
+            update: {
+              ...(Object.keys(setFields).length ? { $set: setFields } : {}),
+              $setOnInsert: { sid, jid, ...(valid.some(c => c.groupOnly && [c.id, c.lid, c.phoneNumber].includes(jid)) ? { groupOnly: true } : {}) },
+            },
             upsert: true,
           },
         })));
@@ -103,6 +118,49 @@ export class ContactDirectory {
       const phoneNumber = contact.phoneNumber || recoveredPhones.get(chat.jid);
       return displayContact(chat, { ...contact, phoneNumber, name: contact.name || names.get(phoneNumber) });
     });
+  }
+
+  async resolveSenders(sid, jids, recoveredPhones = new Map()) {
+    const unique = [...new Set((jids || []).filter(Boolean))];
+    if (!unique.length) return new Map();
+    const rows = await this.collection.find({ sid, jid: { $in: unique } }).toArray();
+    const byJid = new Map(rows.map(row => [row.jid, row]));
+    const rawPhones = [
+      ...rows.map(row => row.phoneNumber).filter(Boolean),
+      ...unique.filter(phoneFromJid),
+      ...recoveredPhones.values(),
+    ];
+    const phoneVariants = [...new Set(rawPhones.flatMap(v => {
+      const p = phoneFromJid(v);
+      return p ? [v, p, `${p.slice(1)}@s.whatsapp.net`] : [v];
+    }))];
+    const aliases = phoneVariants.length ? await this.collection.find({
+      sid, $or: [{ phoneNumber: { $in: phoneVariants } }, { jid: { $in: phoneVariants } }],
+    }).toArray() : [];
+    const namesByPhone = new Map();
+    const notifyByPhone = new Map();
+    for (const alias of aliases) {
+      const canonicalPhone = phoneFromJid(alias.phoneNumber) || phoneFromJid(alias.jid);
+      if (!canonicalPhone) continue;
+      if (!namesByPhone.has(canonicalPhone) && typeof alias.name === 'string' && alias.name.trim()) {
+        namesByPhone.set(canonicalPhone, alias.name.trim());
+      }
+      if (!notifyByPhone.has(canonicalPhone) && typeof alias.notify === 'string' && alias.notify.trim()) {
+        notifyByPhone.set(canonicalPhone, alias.notify.trim());
+      }
+    }
+    const result = new Map();
+    for (const jid of unique) {
+      const row = byJid.get(jid) || {};
+      const pnCandidate = row.phoneNumber || recoveredPhones.get(jid) || (phoneFromJid(jid) ? jid : null);
+      const phone = phoneFromJid(pnCandidate) || phoneFromJid(jid) || null;
+      const savedName = (typeof row.name === 'string' && row.name.trim() ? row.name.trim() : null)
+        || (phone ? namesByPhone.get(phone) || null : null);
+      const pushName = (typeof row.notify === 'string' && row.notify.trim() ? row.notify.trim() : null)
+        || (phone ? notifyByPhone.get(phone) || null : null);
+      result.set(jid, { phone, savedName, pushName });
+    }
+    return result;
   }
 }
 

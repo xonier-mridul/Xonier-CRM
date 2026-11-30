@@ -142,6 +142,34 @@ const Page = () => {
           <p className="text-xs text-gray-400 text-center mt-10 ">
             {t("secure_admin_access") || "This is a restricted area. Unauthorized access is prohibited."}
           </p>
+          <div className="mt-4 pt-4 border-t border-gray-100 dark:border-slate-800 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-xs text-gray-500 dark:text-slate-400">
+            <a
+              href="https://trakeroo.com/privacy_policy"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="hover:text-cyan-700 dark:hover:text-cyan-400 hover:underline transition-colors"
+            >
+              Privacy Policy
+            </a>
+            <span aria-hidden="true">·</span>
+            <a
+              href="https://trakeroo.com/terms_of_use"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="hover:text-cyan-700 dark:hover:text-cyan-400 hover:underline transition-colors"
+            >
+              Terms &amp; Conditions
+            </a>
+            <span aria-hidden="true">·</span>
+            <a
+              href="https://trakeroo.com/refund_policy"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="hover:text-cyan-700 dark:hover:text-cyan-400 hover:underline transition-colors"
+            >
+              Refund Policy
+            </a>
+          </div>
         </div>
       </div>
     </div>

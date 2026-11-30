@@ -58,19 +58,19 @@ export default function RootLayout({ children }: RootLayoutProps) {
             <LoaderProvider>
               <I18nProvider>
 
-              <GlobalLoader />
+                <GlobalLoader />
 
-             
-              <Suspense fallback={null}>
-                <ScrollToTop />
-              </Suspense>
 
-              <ToastProvider />
-              <NormalizeNumberInputs />
+                <Suspense fallback={null}>
+                  <ScrollToTop />
+                </Suspense>
 
-              
-              {children }
-              {/* <Support hasUnread/> */}
+                <ToastProvider />
+                <NormalizeNumberInputs />
+
+
+                {children}
+                {/* <Support hasUnread/> */}
               </I18nProvider>
             </LoaderProvider>
           </ReduxProvider>

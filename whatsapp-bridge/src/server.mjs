@@ -5,7 +5,7 @@ import pino from 'pino';
 import QRCode from 'qrcode';
 import makeWASocket, { BufferJSON, DisconnectReason, initAuthCreds, proto, Browsers, jidNormalizedUser, normalizeMessageContent } from '@whiskeysockets/baileys';
 import { verifyTicket, seal, unseal, scope } from './security.mjs';
-import { ContactDirectory, mergeChatAliases, phoneFromJid } from './contacts.mjs';
+import { ContactDirectory, mergeChatAliases, phoneFromJid, pnJidFromValue } from './contacts.mjs';
 import { isSessionOwnerActive } from './session_access.mjs';
 
 // libsignal logs session objects directly to console, outside the Baileys logger.
@@ -36,6 +36,9 @@ const sends = db.collection('whatsapp_sends');
 const contacts = db.collection('whatsapp_contacts');
 const directory = new ContactDirectory(contacts);
 const profilePhotoLocks = new Map();
+const groupMetadataLocks = new Map();
+const allGroupsSyncLocks = new Map();
+const historyBackfillLocks = new Map();
 await Promise.all([
   contacts.createIndex({ sid: 1, jid: 1 }, { unique: true }),
   connections.createIndex({ company: 1, owner: 1 }, { unique: true }),
@@ -48,10 +51,18 @@ await Promise.all([
 // Exactly one socket owner across worker replicas/restarts. Expired leases recover after a crash.
 const leaseOwner = randomUUID();
 const leases = db.collection('whatsapp_worker_leases');
-try {
-  await leases.updateOne({ _id: 'worker', expiresAt: { $lt: new Date() } },
-    { $set: { owner: leaseOwner, expiresAt: new Date(Date.now() + 45000) } }, { upsert: true });
-} catch {
+let leaseAcquired = false;
+for (let attempt = 0; attempt < 8; attempt += 1) {
+  try {
+    await leases.updateOne({ _id: 'worker', expiresAt: { $lt: new Date() } },
+      { $set: { owner: leaseOwner, expiresAt: new Date(Date.now() + 45000) } }, { upsert: true });
+    leaseAcquired = true;
+    break;
+  } catch {
+    await new Promise(resolve => setTimeout(resolve, 500));
+  }
+}
+if (!leaseAcquired) {
   throw new Error('Another WhatsApp worker is active; run exactly one bridge replica');
 }
 const leaseTimer = setInterval(async () => {
@@ -102,10 +113,31 @@ async function saveMessages(sid, batch, extrasByMsgId = new Map()) {
   const rows = [];
   const previews = new Map();
   const mappings = new Map();
+  const senderContacts = [];
   for (const message of batch) {
     const jid = message.key?.remoteJid;
     if (!safeJid(jid) || !message.key?.id || !message.message) continue;
     if (jid.endsWith('@lid') && message.key.remoteJidAlt?.endsWith('@s.whatsapp.net')) mappings.set(jid, message.key.remoteJidAlt);
+    const rawSender = message.key?.participant || message.participant || null;
+    const rawSenderAlt = message.key?.participantAlt || null;
+    if (rawSender?.endsWith('@lid') && rawSenderAlt?.endsWith('@s.whatsapp.net')) mappings.set(rawSender, rawSenderAlt);
+    else if (rawSenderAlt?.endsWith('@lid') && rawSender?.endsWith('@s.whatsapp.net')) mappings.set(rawSenderAlt, rawSender);
+    const senderJid = rawSender ? jidNormalizedUser(rawSender) : null;
+    const senderPnJid = rawSender?.endsWith('@s.whatsapp.net')
+      ? jidNormalizedUser(rawSender)
+      : rawSenderAlt?.endsWith('@s.whatsapp.net')
+      ? jidNormalizedUser(rawSenderAlt)
+      : null;
+    const senderPhone = phoneFromJid(senderPnJid) || phoneFromJid(senderJid) || null;
+    const rawPush = [message.pushName, message.verifiedBizName].find(v => typeof v === 'string' && v.trim());
+    const pushName = rawPush ? rawPush.trim().slice(0, 120) : null;
+    if (senderJid && !message.key.fromMe && (senderPnJid || pushName)) {
+      senderContacts.push({
+        id: senderJid,
+        ...(senderPnJid ? { phoneNumber: senderPnJid } : {}),
+        ...(pushName ? { notify: pushName } : {}),
+      });
+    }
     const content = normalizeMessageContent(message.message) || {};
     if (content.protocolMessage?.type === proto.Message.ProtocolMessage.Type.MESSAGE_EDIT && content.protocolMessage?.key?.id) {
       const editedInner = normalizeMessageContent(content.protocolMessage.editedMessage) || {};
@@ -145,22 +177,40 @@ async function saveMessages(sid, batch, extrasByMsgId = new Map()) {
     rows.push({
       sid, jid, messageId: message.key.id, text: text.slice(0, 65536), type, timestamp,
       fromMe: Boolean(message.key.fromMe), status: message.status ?? 1,
+      ...(senderJid ? { senderJid } : {}),
+      ...(senderPhone ? { senderPhone } : {}),
+      ...(pushName ? { senderName: pushName } : {}),
       ...(fileName ? { fileName: String(fileName).slice(0, 255) } : {}),
       ...(mimeType ? { mimeType: String(mimeType).slice(0, 120) } : {}),
       ...(fileSize ? { fileSize } : {}),
       ...(mediaUrl ? { mediaUrl } : {}),
     });
-    const previewLabel = text.slice(0, 160) || (fileName ? `[${type}: ${fileName}]`.slice(0, 160) : `[${type}]`);
+    const rawBodyPreview = text.slice(0, 160) || (fileName ? `[${type}: ${fileName}]`.slice(0, 160) : `[${type}]`);
+    const groupSenderPrefix = jid.endsWith('@g.us') && !message.key.fromMe
+      ? (pushName || senderPhone || '')
+      : '';
+    const previewLabel = groupSenderPrefix ? `${groupSenderPrefix}: ${rawBodyPreview}`.slice(0, 160) : rawBodyPreview;
     if (!previews.has(jid) || previews.get(jid).timestamp <= timestamp) previews.set(jid, { sid, jid, timestamp, preview: previewLabel });
   }
   for (let offset = 0; offset < rows.length; offset += 200) {
-    await messages.bulkWrite(rows.slice(offset, offset + 200).map(({ status, ...row }) => ({
-      updateOne: {
-        filter: { sid, jid: row.jid, messageId: row.messageId },
-        update: status > 1 ? { $setOnInsert: row, $max: { status } } : { $setOnInsert: { ...row, status } },
-        upsert: true,
-      },
-    })), { ordered: true });
+    await messages.bulkWrite(rows.slice(offset, offset + 200).map(({ status, senderJid, senderPhone, senderName, ...row }) => {
+      const senderExtra = {
+        ...(senderJid ? { senderJid } : {}),
+        ...(senderPhone ? { senderPhone } : {}),
+        ...(senderName ? { senderName } : {}),
+      };
+      return {
+        updateOne: {
+          filter: { sid, jid: row.jid, messageId: row.messageId },
+          update: {
+            $setOnInsert: status > 1 ? row : { ...row, status },
+            ...(status > 1 ? { $max: { status } } : {}),
+            ...(Object.keys(senderExtra).length ? { $set: senderExtra } : {}),
+          },
+          upsert: true,
+        },
+      };
+    }), { ordered: true });
   }
   const items = [...previews.values()];
   for (let offset = 0; offset < items.length; offset += 200) {
@@ -172,24 +222,212 @@ async function saveMessages(sid, batch, extrasByMsgId = new Map()) {
       update: { $set: row } } })), { ordered: true });
   }
   await directory.map(sid, [...mappings].map(([lid, pn]) => ({ lid, pn })));
+  if (senderContacts.length) await directory.absorb(sid, senderContacts);
+}
+
+async function absorbGroupMetadata(sid, groupsBatch, socket = null) {
+  const validMetas = (groupsBatch || []).filter(meta => meta && safeJid(meta.id) && meta.id.endsWith('@g.us'));
+  if (!validMetas.length) return;
+  const byId = new Map(validMetas.map(meta => [meta.id, meta]));
+  const missingParents = [...new Set(
+    validMetas.map(m => m.linkedParent).filter(pid => safeJid(pid) && pid.endsWith('@g.us') && !byId.has(pid)),
+  )];
+  const parentChatsByJid = new Map();
+  if (missingParents.length) {
+    for (const row of await chats.find({ sid, jid: { $in: missingParents } }).toArray()) {
+      parentChatsByJid.set(row.jid, row);
+    }
+    if (socket) {
+      for (const pid of missingParents.slice(0, 10)) {
+        const cached = parentChatsByJid.get(pid);
+        if (cached?.name && cached.name !== pid.split('@')[0]) continue;
+        const parentMeta = await socket.groupMetadata(pid).catch(() => socket.communityMetadata?.(pid).catch(() => undefined));
+        if (parentMeta?.id) {
+          byId.set(parentMeta.id, parentMeta);
+          validMetas.push(parentMeta);
+        }
+      }
+    }
+  }
+  const mappings = [];
+  const participantContacts = [];
+  const collectPair = (a, b) => {
+    if (!a || !b) return;
+    const normA = jidNormalizedUser(a);
+    const normB = jidNormalizedUser(b);
+    if (normA.endsWith('@lid') && normB.endsWith('@s.whatsapp.net')) mappings.push({ lid: normA, pn: normB });
+    else if (normB.endsWith('@lid') && normA.endsWith('@s.whatsapp.net')) mappings.push({ lid: normB, pn: normA });
+  };
+  for (const meta of validMetas) {
+    const rawSubject = typeof meta.subject === 'string' ? meta.subject.trim() : '';
+    const parentMeta = meta.linkedParent ? byId.get(meta.linkedParent) : null;
+    const parentChat = meta.linkedParent ? parentChatsByJid.get(meta.linkedParent) : null;
+    const parentSubject = (typeof parentMeta?.subject === 'string' && parentMeta.subject.trim())
+      || (typeof parentChat?.name === 'string' && parentChat.name !== meta.linkedParent?.split('@')[0] ? parentChat.name.trim() : '')
+      || '';
+    let resolvedSubject = rawSubject || parentSubject;
+    if (meta.isCommunityAnnounce && parentSubject) {
+      resolvedSubject = (!rawSubject || ['announcements', 'general'].includes(rawSubject.toLowerCase()))
+        ? parentSubject
+        : `${parentSubject} · ${rawSubject}`;
+    }
+    const set = {};
+    if (resolvedSubject) set.name = resolvedSubject.slice(0, 200);
+    if (meta.linkedParent && safeJid(meta.linkedParent)) set.linkedParent = meta.linkedParent;
+    if (typeof meta.isCommunityAnnounce === 'boolean') set.isCommunityAnnounce = meta.isCommunityAnnounce;
+    const desc = typeof meta.desc === 'string' && meta.desc.trim() ? meta.desc : parentMeta?.desc;
+    if (typeof desc === 'string') set.about = desc.slice(0, 4096);
+    const count = (Number.isFinite(meta.size) && meta.size > 0 ? meta.size : 0)
+      || (Array.isArray(meta.participants) && meta.participants.length ? meta.participants.length : 0)
+      || (Number.isFinite(parentMeta?.size) && parentMeta.size > 0 ? parentMeta.size : 0);
+    if (count > 0) set.participantCount = count;
+    if (Object.keys(set).length) {
+      const setOnInsert = { sid, jid: meta.id, timestamp: 0, ...(!set.name ? { name: meta.id.split('@')[0] } : {}) };
+      await chats.updateOne(
+        { sid, jid: meta.id },
+        { $set: set, $setOnInsert: setOnInsert },
+        { upsert: true },
+      );
+    }
+    collectPair(meta.owner, meta.ownerPn);
+    collectPair(meta.subjectOwner, meta.subjectOwnerPn);
+    collectPair(meta.descOwner, meta.descOwnerPn);
+    collectPair(meta.author, meta.authorPn);
+    if (Array.isArray(meta.participants)) {
+      for (const p of meta.participants) {
+        if (!p?.id) continue;
+        collectPair(p.id, p.phoneNumber);
+        collectPair(p.id, p.lid);
+        const notify = [p.notify, p.verifiedName].find(v => typeof v === 'string' && v.trim());
+        const pn = p.phoneNumber?.endsWith('@s.whatsapp.net') ? p.phoneNumber : (p.id?.endsWith('@s.whatsapp.net') ? p.id : undefined);
+        if (notify || pn || p.lid) {
+          participantContacts.push({
+            id: p.id,
+            ...(p.lid ? { lid: p.lid } : {}),
+            ...(pn ? { phoneNumber: pn } : {}),
+            ...(notify ? { notify: notify.trim() } : {}),
+            groupOnly: true,
+          });
+        }
+      }
+    }
+  }
+  if (mappings.length) await directory.map(sid, mappings);
+  if (participantContacts.length) await directory.absorb(sid, participantContacts);
+}
+
+async function refreshGroupSubjects(sid, socket, groupJids, force = false) {
+  const targets = [...new Set((groupJids || []).filter(jid => safeJid(jid) && jid.endsWith('@g.us')))];
+  if (!targets.length) return;
+  const now = Date.now();
+  const lastAll = allGroupsSyncLocks.get(sid) || 0;
+  if (now - lastAll >= 10 * 60 * 1000) {
+    allGroupsSyncLocks.set(sid, now);
+    const [grpRes, commRes] = await Promise.allSettled([
+      socket.groupFetchAllParticipating(),
+      typeof socket.communityFetchAllParticipating === 'function' ? socket.communityFetchAllParticipating() : Promise.resolve({}),
+    ]);
+    const combined = [
+      ...(grpRes.status === 'fulfilled' ? Object.values(grpRes.value || {}) : []),
+      ...(commRes.status === 'fulfilled' ? Object.values(commRes.value || {}) : []),
+    ];
+    if (combined.length) {
+      await absorbGroupMetadata(sid, combined, socket);
+      for (const m of combined) {
+        if (m?.id && typeof m.subject === 'string' && m.subject.trim()) {
+          groupMetadataLocks.set(`${sid}:${m.id}`, { at: Date.now(), ok: true });
+        }
+      }
+    }
+  }
+  const existingRows = await chats.find({ sid, jid: { $in: targets } }).toArray();
+  const byJid = new Map(existingRows.map(r => [r.jid, r]));
+  const remaining = force
+    ? targets
+    : targets.filter(jid => {
+        const c = byJid.get(jid);
+        return !c?.name || c.name === jid.split('@')[0] || !c?.participantCount;
+      });
+  for (const jid of remaining.slice(0, 15)) {
+    const key = `${sid}:${jid}`;
+    const prev = groupMetadataLocks.get(key);
+    const ttl = prev?.ok ? 15 * 60 * 1000 : 60 * 1000;
+    if (!force && prev && Date.now() - prev.at < ttl) continue;
+    try {
+      const meta = await socket.groupMetadata(jid).catch(() => socket.communityMetadata?.(jid));
+      if (meta) {
+        await absorbGroupMetadata(sid, [meta], socket);
+        groupMetadataLocks.set(key, { at: Date.now(), ok: true });
+      } else {
+        groupMetadataLocks.set(key, { at: Date.now(), ok: false });
+      }
+    } catch {
+      groupMetadataLocks.set(key, { at: Date.now(), ok: false });
+    }
+  }
 }
 
 async function refreshProfilePhotos(sid, socket, jids) {
-  const targets = [...new Set((jids || []).filter(jid => directJid(jid) && !jid.endsWith('@lid')))];
-  for (const jid of targets) {
+  const targets = [...new Set((jids || []).filter(jid => safeJid(jid) && !jid.endsWith('@lid')))].slice(0, 20);
+  const worker = async jid => {
     const key = `${sid}:${jid}`;
-    const last = profilePhotoLocks.get(key) || 0;
-    if (Date.now() - last < 6 * 60 * 60 * 1000) continue;
-    profilePhotoLocks.set(key, Date.now());
+    const prev = profilePhotoLocks.get(key);
+    const ttl = prev?.ok ? 6 * 60 * 60 * 1000 : 90 * 1000;
+    if (prev && Date.now() - prev.at < ttl) return;
+    profilePhotoLocks.set(key, { at: Date.now(), ok: false });
     try {
-      const profilePicUrl = await socket.profilePictureUrl(jid, 'image', 5000);
+      let profilePicUrl = await socket.profilePictureUrl(jid, 'preview', 2500).catch(() => undefined);
+      if (!profilePicUrl && jid.endsWith('@g.us')) {
+        const chatRow = await chats.findOne({ sid, jid });
+        if (chatRow?.linkedParent && safeJid(chatRow.linkedParent)) {
+          profilePicUrl = await socket.profilePictureUrl(chatRow.linkedParent, 'preview', 2500).catch(() => undefined);
+        }
+      }
       if (typeof profilePicUrl === 'string' && /^https:\/\//i.test(profilePicUrl)) {
-        const phoneNumber = `+${jid.split('@')[0].split(':')[0]}`;
+        profilePhotoLocks.set(key, { at: Date.now(), ok: true });
         const profilePicFetchedAt = new Date();
-        await contacts.updateOne({ sid, jid }, { $set: { phoneNumber, profilePicUrl, profilePicFetchedAt }, $setOnInsert: { sid, jid } }, { upsert: true });
-        await contacts.updateMany({ sid, phoneNumber }, { $set: { profilePicUrl, profilePicFetchedAt } });
+        if (jid.endsWith('@g.us')) {
+          await chats.updateOne({ sid, jid }, { $set: { profilePicUrl, profilePicFetchedAt }, $setOnInsert: { sid, jid, name: jid.split('@')[0], timestamp: 0 } }, { upsert: true });
+        } else {
+          const digits = jid.split('@')[0].split(':')[0];
+          const pnJid = `${digits}@s.whatsapp.net`;
+          const plusPhone = `+${digits}`;
+          await contacts.updateOne({ sid, jid }, { $set: { phoneNumber: pnJid, profilePicUrl, profilePicFetchedAt }, $setOnInsert: { sid, jid } }, { upsert: true });
+          await contacts.updateMany({ sid, phoneNumber: { $in: [pnJid, plusPhone] } }, { $set: { phoneNumber: pnJid, profilePicUrl, profilePicFetchedAt } });
+        }
       }
     } catch { /* Private, missing or temporarily unavailable photos retain the initials fallback. */ }
+  };
+  for (let i = 0; i < targets.length; i += 4) {
+    await Promise.allSettled(targets.slice(i, i + 4).map(worker));
+  }
+}
+
+async function requestGroupHistoryBackfill(sid, socket, jid, allRows, missingRows) {
+  const lockKey = `${sid}:${jid}`;
+  const last = historyBackfillLocks.get(lockKey) || 0;
+  if (Date.now() - last < 45 * 1000) return false;
+  historyBackfillLocks.set(lockKey, Date.now());
+  try {
+    if (typeof socket.sendPeerDataOperationMessage === 'function' && missingRows.length) {
+      await socket.sendPeerDataOperationMessage({
+        placeholderMessageResendRequest: missingRows.slice(-30).map(m => ({
+          messageKey: { remoteJid: jid, fromMe: Boolean(m.fromMe), id: m.messageId },
+        })),
+        peerDataOperationRequestType: proto.Message.PeerDataOperationRequestType.PLACEHOLDER_MESSAGE_RESEND,
+      }).catch(() => {});
+    }
+    if (typeof socket.fetchMessageHistory === 'function' && allRows.length) {
+      const newest = allRows[allRows.length - 1];
+      await socket.fetchMessageHistory(
+        50,
+        { remoteJid: jid, fromMe: Boolean(newest.fromMe), id: newest.messageId },
+        Number(newest.timestamp || Math.floor(Date.now() / 1000)) * 1000,
+      ).catch(() => {});
+    }
+    return true;
+  } catch {
+    return false;
   }
 }
 
@@ -294,6 +532,10 @@ async function connect(sid, company, owner, attempt = 0) {
         clearTimeout(state.expiry);
         // Do not await here: app-state resync emits events handled by this same session queue.
         socket.resyncAppState(['critical_block', 'critical_unblock_low', 'regular_low', 'regular_high', 'regular'], true).catch(() => {});
+        void socket.groupFetchAllParticipating().catch(() => {});
+        if (typeof socket.communityFetchAllParticipating === 'function') {
+          void socket.communityFetchAllParticipating().catch(() => {});
+        }
         const phone = socket.user?.id?.split(':')[0]?.split('@')[0];
         const previousAccount = await connections.findOne({ _id: sid });
         if (previousAccount?.phone && previousAccount.phone !== phone) {
@@ -329,25 +571,28 @@ async function connect(sid, company, owner, attempt = 0) {
     socket.ev.on('messages.upsert', guarded(async ({ messages: batch }) => saveMessages(sid, batch)));
     socket.ev.on('contacts.upsert', guarded(async batch => {
       await directory.absorb(sid, batch);
-      await refreshProfilePhotos(sid, socket, batch.flatMap(contact => [contact.id, contact.phoneNumber]));
+      void refreshProfilePhotos(sid, socket, batch.slice(0, 20).flatMap(contact => [contact.id, contact.phoneNumber]));
     }));
     socket.ev.on('contacts.update', guarded(async batch => {
       await directory.absorb(sid, batch);
-      await refreshProfilePhotos(sid, socket, batch.flatMap(contact => [contact.id, contact.phoneNumber]));
+      void refreshProfilePhotos(sid, socket, batch.slice(0, 20).flatMap(contact => [contact.id, contact.phoneNumber]));
     }));
     socket.ev.on('lid-mapping.update', guarded(mapping => directory.map(sid, [mapping])));
     socket.ev.on('messaging-history.set', guarded(async ({ chats: batch, contacts: people, lidPnMappings, messages: history }) => {
       if (batch?.length) {
         const rows = batch.filter(chat => safeJid(chat.id));
         for (let offset = 0; offset < rows.length; offset += 200) {
-          await chats.bulkWrite(rows.slice(offset, offset + 200).map(chat => ({ updateOne: {
-            filter: { sid, jid: chat.id },
-            update: { ...((chat.name || Number.isFinite(chat.unreadCount)) ? { $set: {
-              ...(chat.name ? { name: chat.name } : {}),
-              ...(Number.isFinite(chat.unreadCount) ? { unreadCount: Math.max(0, chat.unreadCount) } : {}),
-            } } : {}), $setOnInsert: { sid, jid: chat.id, timestamp: 0 } },
-            upsert: true,
-          } })));
+          await chats.bulkWrite(rows.slice(offset, offset + 200).map(chat => {
+            const subject = chat.name || chat.subject;
+            return { updateOne: {
+              filter: { sid, jid: chat.id },
+              update: { ...((subject || Number.isFinite(chat.unreadCount)) ? { $set: {
+                ...(subject ? { name: subject } : {}),
+                ...(Number.isFinite(chat.unreadCount) ? { unreadCount: Math.max(0, chat.unreadCount) } : {}),
+              } } : {}), $setOnInsert: { sid, jid: chat.id, timestamp: 0 } },
+              upsert: true,
+            } };
+          }));
         }
       }
       if (!await checkSessionAccess(sid)) return;
@@ -355,17 +600,37 @@ async function connect(sid, company, owner, attempt = 0) {
       if (!await checkSessionAccess(sid)) return;
       await directory.absorb(sid, people);
       await directory.map(sid, lidPnMappings);
-      await refreshProfilePhotos(sid, socket, (people || []).flatMap(contact => [contact.id, contact.phoneNumber]));
+      void refreshProfilePhotos(sid, socket, (people || []).slice(0, 20).flatMap(contact => [contact.id, contact.phoneNumber]));
     }));
-    socket.ev.on('chats.update', guarded(async batch => {
+    socket.ev.on('chats.upsert', guarded(async batch => {
       for (const chat of batch) if (safeJid(chat.id)) {
+        const subject = chat.name || chat.subject;
         const set = {};
-        if (chat.name) set.name = chat.name;
+        if (subject) set.name = subject;
         if (Number.isFinite(chat.unreadCount)) set.unreadCount = Math.max(0, chat.unreadCount);
         if (Object.keys(set).length) await chats.updateOne({ sid, jid: chat.id }, {
           $set: set, $setOnInsert: { sid, jid: chat.id, timestamp: 0 },
         }, { upsert: true });
       }
+    }));
+    socket.ev.on('chats.update', guarded(async batch => {
+      for (const chat of batch) if (safeJid(chat.id)) {
+        const subject = chat.name || chat.subject;
+        const set = {};
+        if (subject) set.name = subject;
+        if (Number.isFinite(chat.unreadCount)) set.unreadCount = Math.max(0, chat.unreadCount);
+        if (Object.keys(set).length) await chats.updateOne({ sid, jid: chat.id }, {
+          $set: set, $setOnInsert: { sid, jid: chat.id, timestamp: 0 },
+        }, { upsert: true });
+      }
+    }));
+    socket.ev.on('groups.upsert', guarded(async batch => {
+      try { await absorbGroupMetadata(sid, batch, null); } catch { /* Do not drop session on group metadata errors. */ }
+      void refreshProfilePhotos(sid, socket, batch.slice(0, 20).map(g => g?.id));
+    }));
+    socket.ev.on('groups.update', guarded(async batch => {
+      try { await absorbGroupMetadata(sid, batch, null); } catch { /* Do not drop session on group metadata errors. */ }
+      void refreshProfilePhotos(sid, socket, batch.slice(0, 20).map(g => g?.id));
     }));
     socket.ev.on('messages.update', guarded(async batch => {
       for (const { key, update } of batch) {
@@ -423,9 +688,9 @@ async function readBody(req, maxBytes = 20000) {
   try { return JSON.parse(Buffer.concat(parts).toString() || '{}'); } catch { throw fail(400, 'Invalid JSON'); }
 }
 function connectionView(row, own = false) {
-  if (!row) return { status: 'disconnected' };
+  if (!row) return { status: 'disconnected', groupSupport: 2 };
   const state = live.get(row._id);
-  return { owner: row.owner, ownerName: row.ownerName, phone: row.phone, status: state?.status || row.status, error: row.error,
+  return { owner: row.owner, ownerName: row.ownerName, phone: row.phone, status: state?.status || row.status, error: row.error, groupSupport: 2,
     ...(own && state?.qr && state.qrExpiresAt > Date.now() ? { qr: state.qr, qrExpiresAt: state.qrExpiresAt } : {}) };
 }
 const server = http.createServer(async (req, res) => {
@@ -444,39 +709,108 @@ const server = http.createServer(async (req, res) => {
       data = connectionView(await connections.findOne({ _id: scope(actor) }), true);
     } else if (req.method === 'GET' && url.pathname === '/profile') {
       const jid = url.searchParams.get('jid');
-      if (!directJid(jid)) throw fail(400, 'Invalid WhatsApp profile');
-      const aliases = await directory.conversationAliases(sid, jid);
-      const targetJid = aliases.find(alias => alias.endsWith('@s.whatsapp.net')) || jid;
-      const [contact, chat] = await Promise.all([
-        contacts.findOne({ sid, jid: { $in: aliases } }), chats.findOne({ sid, jid: { $in: aliases } }),
-      ]);
+      if (!safeJid(jid)) throw fail(400, 'Invalid WhatsApp profile');
       const state = live.get(sid);
-      let profilePicUrl = contact?.profilePicUrl || null;
-      let about = typeof contact?.about === 'string' ? contact.about : null;
-      if (state?.socket && state.status === 'connected') {
-        try {
-          const [photo, statuses] = await Promise.all([
-            state.socket.profilePictureUrl(targetJid, 'image', 5000).catch(() => undefined),
-            state.socket.fetchStatus(targetJid).catch(() => undefined),
-          ]);
-          if (photo) profilePicUrl = photo;
-          const status = statuses?.find(item => item.id === targetJid)?.status;
-          if (typeof status === 'string') about = status || null;
-          const phoneNumber = phoneFromJid(targetJid);
-          const profilePicFetchedAt = new Date();
-          await contacts.updateOne({ sid, jid: targetJid }, {
-            $set: { ...(phoneNumber ? { phoneNumber } : {}), ...(profilePicUrl ? { profilePicUrl, profilePicFetchedAt } : {}), ...(about !== null ? { about } : {}) },
-            $setOnInsert: { sid, jid: targetJid },
-          }, { upsert: true });
-          if (phoneNumber) await contacts.updateMany({ sid, phoneNumber }, {
-            $set: { ...(profilePicUrl ? { profilePicUrl, profilePicFetchedAt } : {}), ...(about !== null ? { about } : {}) },
-          });
-        } catch { /* Return cached profile details when WhatsApp does not share them. */ }
+      if (jid.endsWith('@g.us')) {
+        let chat = await chats.findOne({ sid, jid });
+        let profilePicUrl = chat?.profilePicUrl || null;
+        let about = typeof chat?.about === 'string' ? chat.about : null;
+        let participantCount = Number.isFinite(chat?.participantCount) ? chat.participantCount : null;
+        let participants = [];
+        if (state?.socket && state.status === 'connected') {
+          try {
+            const [directPhoto, meta] = await Promise.all([
+              state.socket.profilePictureUrl(jid, 'image', 5000)
+                .catch(() => state.socket.profilePictureUrl(jid, 'preview', 5000).catch(() => undefined)),
+              state.socket.groupMetadata(jid)
+                .catch(() => state.socket.communityMetadata?.(jid).catch(() => undefined)),
+            ]);
+            if (meta) {
+              await absorbGroupMetadata(sid, [meta], state.socket);
+              chat = await chats.findOne({ sid, jid });
+            }
+            let photo = directPhoto;
+            const parentJid = meta?.linkedParent || chat?.linkedParent;
+            if (!photo && parentJid && safeJid(parentJid)) {
+              photo = await state.socket.profilePictureUrl(parentJid, 'image', 5000)
+                .catch(() => state.socket.profilePictureUrl(parentJid, 'preview', 5000).catch(() => undefined));
+            }
+            if (photo) {
+              profilePicUrl = photo;
+              await chats.updateOne({ sid, jid }, { $set: { profilePicUrl, profilePicFetchedAt: new Date() }, $setOnInsert: { sid, jid, name: jid.split('@')[0], timestamp: 0 } }, { upsert: true });
+            }
+            if (typeof chat?.about === 'string' && chat.about) about = chat.about;
+            if (Number.isFinite(chat?.participantCount) && chat.participantCount > 0) participantCount = chat.participantCount;
+            if (meta && Array.isArray(meta.participants) && meta.participants.length) {
+              const pJids = meta.participants.map(p => p?.id).filter(Boolean);
+              const lidIds = pJids.filter(id => id.endsWith('@lid'));
+              const pPhones = await storedAliases(sid, lidIds);
+              if (lidIds.length && state.socket.signalRepository?.lidMapping?.getPNsForLIDs) {
+                const livePairs = await state.socket.signalRepository.lidMapping.getPNsForLIDs(lidIds).catch(() => null);
+                for (const pair of livePairs || []) {
+                  if (pair?.lid && pair?.pn) pPhones.set(jidNormalizedUser(pair.lid), jidNormalizedUser(pair.pn));
+                }
+              }
+              const resolved = await directory.resolveSenders(sid, pJids, pPhones);
+              participants = meta.participants.slice(0, 250).map(p => {
+                const info = resolved.get(p.id) || {};
+                const phone = phoneFromJid(p.phoneNumber) || info.phone || phoneFromJid(p.id) || null;
+                return {
+                  jid: p.id,
+                  phone,
+                  name: info.savedName || p.notify || p.name || info.pushName || null,
+                  admin: p.admin || null,
+                };
+              });
+            }
+          } catch { /* Return cached group details when unavailable. */ }
+        }
+        const legacyId = jid.split('@')[0];
+        const groupName = typeof chat?.name === 'string' && chat.name !== legacyId ? chat.name : 'WhatsApp group';
+        data = {
+          jid,
+          name: groupName,
+          phone: participantCount ? `${participantCount} participants` : 'Group conversation',
+          profilePicUrl,
+          about,
+          isGroup: true,
+          participantCount,
+          ...(participants.length ? { participants } : {}),
+        };
+      } else {
+        const aliases = await directory.conversationAliases(sid, jid);
+        const targetJid = aliases.find(alias => alias.endsWith('@s.whatsapp.net')) || jid;
+        const [contact, chat] = await Promise.all([
+          contacts.findOne({ sid, jid: { $in: aliases } }), chats.findOne({ sid, jid: { $in: aliases } }),
+        ]);
+        let profilePicUrl = contact?.profilePicUrl || null;
+        let about = typeof contact?.about === 'string' ? contact.about : null;
+        if (state?.socket && state.status === 'connected') {
+          try {
+            const [photo, statuses] = await Promise.all([
+              state.socket.profilePictureUrl(targetJid, 'image', 5000).catch(() => undefined),
+              state.socket.fetchStatus(targetJid).catch(() => undefined),
+            ]);
+            if (photo) profilePicUrl = photo;
+            const status = statuses?.find(item => item.id === targetJid)?.status;
+            if (typeof status === 'string') about = status || null;
+            const pnJid = pnJidFromValue(targetJid);
+            const plusPhone = phoneFromJid(targetJid);
+            const profilePicFetchedAt = new Date();
+            await contacts.updateOne({ sid, jid: targetJid }, {
+              $set: { ...(pnJid ? { phoneNumber: pnJid } : {}), ...(profilePicUrl ? { profilePicUrl, profilePicFetchedAt } : {}), ...(about !== null ? { about } : {}) },
+              $setOnInsert: { sid, jid: targetJid },
+            }, { upsert: true });
+            if (pnJid) await contacts.updateMany({ sid, phoneNumber: { $in: [pnJid, ...(plusPhone ? [plusPhone] : [])] } }, {
+              $set: { phoneNumber: pnJid, ...(profilePicUrl ? { profilePicUrl, profilePicFetchedAt } : {}), ...(about !== null ? { about } : {}) },
+            });
+          } catch { /* Return cached profile details when WhatsApp does not share them. */ }
+        }
+        data = {
+          jid, name: contact?.name || chat?.name || phoneFromJid(targetJid) || 'WhatsApp contact',
+          phone: phoneFromJid(contact?.phoneNumber) || phoneFromJid(targetJid), profilePicUrl, about,
+        };
       }
-      data = {
-        jid, name: contact?.name || chat?.name || phoneFromJid(targetJid) || 'WhatsApp contact',
-        phone: phoneFromJid(contact?.phoneNumber) || phoneFromJid(targetJid), profilePicUrl, about,
-      };
     } else if (req.method === 'POST' && url.pathname === '/connect') {
       limit(`${scope(actor)}:connect`, 6);
       const body = await readBody(req);
@@ -500,7 +834,13 @@ const server = http.createServer(async (req, res) => {
       data = await chats.find({ sid }, { projection: { _id: 0, sid: 0 } }).sort({ timestamp: -1 }).limit(1000).toArray();
       const phones = await storedAliases(sid, data.map(chat => chat.jid).filter(jid => jid.endsWith('@lid')));
       const state = live.get(sid);
-      if (state?.socket && state.status === 'connected') void refreshProfilePhotos(sid, state.socket, data.slice(0, 50).flatMap(chat => [chat.jid, phones.get(chat.jid)]));
+      if (state?.socket && state.status === 'connected') {
+        const groupsNeedingMeta = data
+          .filter(chat => chat.jid.endsWith('@g.us') && (!chat.name || chat.name === chat.jid.split('@')[0] || !chat.participantCount))
+          .map(chat => chat.jid);
+        if (groupsNeedingMeta.length) void refreshGroupSubjects(sid, state.socket, groupsNeedingMeta);
+        void refreshProfilePhotos(sid, state.socket, data.slice(0, 30).flatMap(chat => [chat.jid, phones.get(chat.jid)]));
+      }
       data = mergeChatAliases(await directory.decorate(sid, data, phones)).slice(0, 200);
     } else if (req.method === 'POST' && url.pathname === '/chats/read') {
       const body = await readBody(req);
@@ -527,7 +867,7 @@ const server = http.createServer(async (req, res) => {
           { name: { $regex: esc, $options: 'i' } },
           { jid: { $regex: esc } },
           { phoneNumber: { $regex: esc } },
-        ] } : { sid };
+        ] } : { sid, $or: [{ name: { $type: 'string', $ne: '' } }, { groupOnly: { $ne: true } }] };
         const rows = await contacts.find(filter, { projection: { _id: 0, sid: 0 } }).limit(q ? 120 : 5000).toArray();
         const phones = await storedAliases(sid, rows.map(c => c.jid).filter(jid => jid.endsWith('@lid')));
         const state = live.get(sid);
@@ -553,7 +893,7 @@ const server = http.createServer(async (req, res) => {
       const filter = { sid, jid: { $in: await conversationAliases(sid, jid) } };
       const before = Number(url.searchParams.get('before'));
       if (before > 0) filter.timestamp = { $lt: before };
-      data = (await messages.aggregate([
+      const queryMessages = async () => (await messages.aggregate([
         { $match: filter },
         { $sort: { status: -1 } },
         { $group: { _id: { messageId: '$messageId', fromMe: '$fromMe' }, message: { $first: '$$ROOT' } } },
@@ -561,13 +901,53 @@ const server = http.createServer(async (req, res) => {
         { $sort: { timestamp: -1, messageId: -1 } }, { $limit: 100 },
         { $project: { _id: 0, sid: 0 } },
       ]).toArray()).reverse();
+      const rows = await queryMessages();
+      if (jid.endsWith('@g.us') && rows.length) {
+        const state = live.get(sid);
+        const missingSenderRows = rows.filter(m => !m.fromMe && !m.senderJid);
+        if (missingSenderRows.length && state?.socket && state.status === 'connected') {
+          void requestGroupHistoryBackfill(sid, state.socket, jid, rows, missingSenderRows);
+        }
+        const senderJids = [...new Set(rows.map(m => m.senderJid).filter(Boolean))];
+        if (senderJids.length) {
+          const lidSenders = senderJids.filter(id => id.endsWith('@lid'));
+          const recovered = await storedAliases(sid, lidSenders);
+          if (lidSenders.length && state?.socket?.signalRepository?.lidMapping?.getPNsForLIDs) {
+            const livePairs = await state.socket.signalRepository.lidMapping.getPNsForLIDs(lidSenders).catch(() => null);
+            const discovered = [];
+            for (const pair of livePairs || []) {
+              if (pair?.lid && pair?.pn) {
+                const normLid = jidNormalizedUser(pair.lid);
+                const normPn = jidNormalizedUser(pair.pn);
+                recovered.set(normLid, normPn);
+                discovered.push({ lid: normLid, pn: normPn });
+              }
+            }
+            if (discovered.length) void directory.map(sid, discovered).catch(() => {});
+          }
+          const resolved = await directory.resolveSenders(sid, senderJids, recovered);
+          const missingPhone = senderJids.some(id => !resolved.get(id)?.phone);
+          if (missingPhone && state?.socket && state.status === 'connected') {
+            void refreshGroupSubjects(sid, state.socket, [jid]);
+          }
+          for (const msg of rows) {
+            if (!msg.senderJid) continue;
+            const info = resolved.get(msg.senderJid);
+            if (!info) continue;
+            if (!msg.senderPhone && info.phone) msg.senderPhone = info.phone;
+            if (info.savedName) msg.senderName = info.savedName;
+            else if (!msg.senderName && info.pushName) msg.senderName = info.pushName;
+          }
+        }
+      }
+      data = rows;
     } else if (req.method === 'POST' && url.pathname === '/messages') {
       // Replies always use the caller's connection. Admin oversight does not grant impersonation.
       const own = scope(actor);
       const body = await readBody(req, 25 * 1024 * 1024);
       const caption = typeof body.text === 'string' ? body.text.trim() : '';
       const hasMedia = body.media && typeof body.media === 'object';
-      if (!directJid(body.jid) || caption.length > 4096 || (!caption && !hasMedia) || !/^[a-f0-9-]{36}$/.test(body.requestId || '')) {
+      if (!safeJid(body.jid) || caption.length > 4096 || (!caption && !hasMedia) || !/^[a-f0-9-]{36}$/.test(body.requestId || '')) {
         throw fail(400, 'Invalid message');
       }
       let mediaBuffer = null;
@@ -613,7 +993,7 @@ const server = http.createServer(async (req, res) => {
         const knownConversation = await chats.findOne({ sid: own, jid: { $in: aliases } })
           || await contacts.findOne({ sid: own, jid: { $in: aliases } });
         let recipientJid = body.jid;
-        if (!knownConversation) {
+        if (!knownConversation && !body.jid.endsWith('@g.us')) {
           const phone = /^(\d{7,15})@s\.whatsapp\.net$/.exec(body.jid)?.[1];
           if (!phone) throw fail(404, 'Conversation not found');
           let matches;
@@ -663,7 +1043,7 @@ const server = http.createServer(async (req, res) => {
       const body = await readBody(req);
       const newText = typeof body.text === 'string' ? body.text.trim() : '';
       const messageId = typeof body.messageId === 'string' ? body.messageId.trim() : '';
-      if (!directJid(body.jid) || !messageId || !newText || newText.length > 4096) {
+      if (!safeJid(body.jid) || !messageId || !newText || newText.length > 4096) {
         throw fail(400, 'Invalid message edit request');
       }
       limit(`${own}:send`, 30);

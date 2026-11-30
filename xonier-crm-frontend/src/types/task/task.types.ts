@@ -282,6 +282,9 @@ export interface CategoryBoardProps {
   onRemark: (task: TaskItem) => void;
   onTimer: (task: TaskItem) => void;
   onStop: (task: TaskItem) => void;
+  isCollapsed?: boolean;
+  onToggleCollapse?: () => void;
+  hideEmptyColumns?: boolean;
 }
 
 export interface BoardViewProps {
@@ -309,6 +312,9 @@ export interface BoardViewProps {
   onRemark: (task: TaskItem) => void;
   onTimer: (task: TaskItem) => void;
   onStop: (task: TaskItem) => void;
+  isCollapsed?: boolean;
+  onToggleCollapse?: () => void;
+  hideEmptyColumns?: boolean;
 }
 
 

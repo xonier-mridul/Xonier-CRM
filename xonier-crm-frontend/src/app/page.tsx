@@ -71,11 +71,41 @@ export default function Home() {
       </main>
 
       <footer className="border-t border-gray-200 dark:border-gray-700">
-        <div className="px-6 py-6 text-center text-sm text-slate-500 dark:text-slate-400">
-          © {new Date().getFullYear()} {t("trakeroo_crm_developed_by")}{" "}
-          <Link className="font-medium text-cyan-600 hover:underline dark:text-cyan-400" href="https://xoniertechnologies.com" target="_blank" rel="noopener noreferrer">
-            {t("xonier_technologies")}
-          </Link>
+        <div className="flex flex-col items-center justify-center gap-3 px-6 py-6 text-center text-sm text-slate-500 dark:text-slate-400">
+          <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-xs">
+            <a
+              href="https://trakeroo.com/privacy_policy"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-medium hover:text-cyan-600 hover:underline dark:hover:text-cyan-400"
+            >
+              Privacy Policy
+            </a>
+            <span aria-hidden="true">·</span>
+            <a
+              href="https://trakeroo.com/terms_of_use"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-medium hover:text-cyan-600 hover:underline dark:hover:text-cyan-400"
+            >
+              Terms &amp; Conditions
+            </a>
+            <span aria-hidden="true">·</span>
+            <a
+              href="https://trakeroo.com/refund_policy"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-medium hover:text-cyan-600 hover:underline dark:hover:text-cyan-400"
+            >
+              Refund Policy
+            </a>
+          </div>
+          <div>
+            © {new Date().getFullYear()} {t("trakeroo_crm_developed_by")}{" "}
+            <Link className="font-medium text-cyan-600 hover:underline dark:text-cyan-400" href="https://xoniertechnologies.com" target="_blank" rel="noopener noreferrer">
+              {t("xonier_technologies")}
+            </Link>
+          </div>
         </div>
       </footer>
     </div>

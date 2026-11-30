@@ -1,6 +1,7 @@
 "use client";
 
 import React, { JSX, useState, useEffect, useCallback, useRef } from "react";
+import { motion } from "framer-motion";
 import { TaskReportService } from "@/src/services/taskReport.service";
 import type { TaskReport } from "@/src/types/task/taskReport";
 import { MdDelete } from "react-icons/md";
@@ -22,16 +23,26 @@ import { MdClose } from "react-icons/md";
 import { RoleService } from "@/src/services/role.service";
 import { IoChevronDown } from "react-icons/io5";
 import {
-  FileBarChart,
+  AlertTriangle,
+  Calendar,
+  Check,
   CheckCircle2,
   CheckSquare,
-  TrendingUp,
-  Search,
-  RefreshCw,
-  Inbox,
   ChevronDown,
+  Clock,
+  FileBarChart,
   FileText,
+  Inbox,
+  Info,
+  MessageSquare,
+  Moon,
+  RefreshCw,
+  Search,
   Send,
+  Star,
+  Sun,
+  TrendingUp,
+  Trophy,
 } from "lucide-react";
 import { FormatDate, FormatWeekday } from "@/src/components/common/FormateDate";
 
@@ -41,46 +52,63 @@ const STATUS_META: Record<
 > = {
   morning_pending: {
     label: "Morning Pending",
-    dot: "bg-amber-400",
-    bg: "bg-amber-50 dark:bg-amber-950/40",
+    dot: "bg-amber-500",
+    bg: "bg-amber-50/90 dark:bg-amber-950/40",
     text: "text-amber-700 dark:text-amber-300",
-    border: "border-amber-200/70 dark:border-amber-800/60",
+    border: "border-amber-200/80 dark:border-amber-800/60",
   },
   morning_submitted: {
     label: "Morning Done",
-    dot: "bg-blue-500",
-    bg: "bg-blue-50 dark:bg-blue-950/40",
-    text: "text-blue-700 dark:text-blue-300",
-    border: "border-blue-200/70 dark:border-blue-800/60",
+    dot: "bg-sky-500",
+    bg: "bg-sky-50/90 dark:bg-sky-950/40",
+    text: "text-sky-700 dark:text-sky-300",
+    border: "border-sky-200/80 dark:border-sky-800/60",
   },
   evening_pending: {
     label: "Evening Pending",
-    dot: "bg-orange-400",
-    bg: "bg-orange-50 dark:bg-orange-950/40",
-    text: "text-orange-700 dark:text-orange-300",
-    border: "border-orange-200/70 dark:border-orange-800/60",
+    dot: "bg-amber-500",
+    bg: "bg-amber-50/90 dark:bg-amber-950/40",
+    text: "text-amber-700 dark:text-amber-300",
+    border: "border-amber-200/80 dark:border-amber-800/60",
   },
   evening_submitted: {
     label: "Evening Done",
     dot: "bg-emerald-500",
-    bg: "bg-emerald-50 dark:bg-emerald-950/40",
+    bg: "bg-emerald-50/90 dark:bg-emerald-950/40",
     text: "text-emerald-700 dark:text-emerald-300",
-    border: "border-emerald-200/70 dark:border-emerald-800/60",
+    border: "border-emerald-200/80 dark:border-emerald-800/60",
   },
   submitted: {
     label: "Submitted",
     dot: "bg-emerald-500",
-    bg: "bg-emerald-50 dark:bg-emerald-950/40",
+    bg: "bg-emerald-50/90 dark:bg-emerald-950/40",
     text: "text-emerald-700 dark:text-emerald-300",
-    border: "border-emerald-200/70 dark:border-emerald-800/60",
+    border: "border-emerald-200/80 dark:border-emerald-800/60",
   },
   reviewed: {
     label: "Reviewed",
-    dot: "bg-purple-500",
-    bg: "bg-purple-50 dark:bg-purple-950/40",
-    text: "text-purple-700 dark:text-purple-300",
-    border: "border-purple-200/70 dark:border-purple-800/60",
+    dot: "bg-violet-500",
+    bg: "bg-violet-50/90 dark:bg-violet-950/40",
+    text: "text-violet-700 dark:text-violet-300",
+    border: "border-violet-200/80 dark:border-violet-800/60",
   },
+};
+
+const AVATAR_TONES = [
+  "bg-cyan-100 text-cyan-800 ring-cyan-200/70 dark:bg-cyan-950/70 dark:text-cyan-300 dark:ring-cyan-800/60",
+  "bg-emerald-100 text-emerald-800 ring-emerald-200/70 dark:bg-emerald-950/70 dark:text-emerald-300 dark:ring-emerald-800/60",
+  "bg-violet-100 text-violet-800 ring-violet-200/70 dark:bg-violet-950/70 dark:text-violet-300 dark:ring-violet-800/60",
+  "bg-amber-100 text-amber-800 ring-amber-200/70 dark:bg-amber-950/70 dark:text-amber-300 dark:ring-amber-800/60",
+  "bg-rose-100 text-rose-800 ring-rose-200/70 dark:bg-rose-950/70 dark:text-rose-300 dark:ring-rose-800/60",
+  "bg-sky-100 text-sky-800 ring-sky-200/70 dark:bg-sky-950/70 dark:text-sky-300 dark:ring-sky-800/60",
+];
+
+const stripLeadingEmoji = (value: string) =>
+  value.replace(/^[\p{Emoji_Presentation}\p{Extended_Pictographic}\u2600-\u27BF\uFE0F\s]+/u, "").trim();
+
+const getAvatarTone = (seed: string) => {
+  const hash = Array.from(seed).reduce((acc, ch) => acc + ch.charCodeAt(0), 0);
+  return AVATAR_TONES[hash % AVATAR_TONES.length];
 };
 
 const MOOD_EMOJI: Record<string, string> = {
@@ -109,7 +137,7 @@ function StatusBadge({ status }: { status: string }) {
   const {t} = useTranslation()
   return (
     <span
-      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold ${m.bg} ${m.text} border ${m.border || "border-current/15"}`}
+      className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium ${m.bg} ${m.text} border ${m.border || "border-current/15"}`}
     >
       <span className={`w-1.5 h-1.5 rounded-full ${m.dot}`} />
       {t(m.label.toLowerCase())}
@@ -160,17 +188,118 @@ function ProgressRing({ pct }: { pct: number }) {
   );
 }
 
+function MiniSparkline({
+  values,
+  color,
+  id,
+}: {
+  values: number[];
+  color: string;
+  id: string;
+}) {
+  const width = 68;
+  const height = 26;
+  const pad = 2;
+
+  if (!values.length) {
+    return (
+      <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} className="shrink-0 opacity-40">
+        <line
+          x1={pad}
+          y1={height / 2}
+          x2={width - pad}
+          y2={height / 2}
+          stroke={color}
+          strokeWidth="1.5"
+          strokeDasharray="3 3"
+          strokeLinecap="round"
+        />
+      </svg>
+    );
+  }
+
+  const pts = values.length === 1 ? [values[0], values[0]] : values;
+  const min = Math.min(...pts);
+  const max = Math.max(...pts);
+  const range = max - min;
+
+  const coords = pts.map((v, idx) => {
+    const x = pad + (idx / (pts.length - 1)) * (width - pad * 2);
+    const y =
+      range === 0
+        ? height / 2
+        : height - pad - ((v - min) / range) * (height - pad * 2);
+    return { x, y };
+  });
+
+  const linePoints = coords.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
+  const areaPath = `M ${coords[0].x.toFixed(1)},${height} L ${coords
+    .map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`)
+    .join(" L ")} L ${coords[coords.length - 1].x.toFixed(1)},${height} Z`;
+
+  return (
+    <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} className="shrink-0 overflow-visible">
+      <defs>
+        <linearGradient id={`spark-${id}`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor={color} stopOpacity="0.22" />
+          <stop offset="100%" stopColor={color} stopOpacity="0" />
+        </linearGradient>
+      </defs>
+      <path d={areaPath} fill={`url(#spark-${id})`} />
+      <polyline
+        fill="none"
+        stroke={color}
+        strokeWidth="1.75"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        points={linePoints}
+      />
+      <circle
+        cx={coords[coords.length - 1].x}
+        cy={coords[coords.length - 1].y}
+        r="2.2"
+        fill={color}
+      />
+    </svg>
+  );
+}
+
+function computeTrendDelta(series: number[]): {
+  direction: "up" | "down" | "flat";
+  pct: number;
+} {
+  if (series.length < 2) return { direction: "flat", pct: 0 };
+  const mid = Math.floor(series.length / 2);
+  const earlier = series.slice(0, mid);
+  const recent = series.slice(mid);
+  const avg = (arr: number[]) =>
+    arr.length ? arr.reduce((s, v) => s + v, 0) / arr.length : 0;
+  const prevAvg = avg(earlier);
+  const currAvg = avg(recent);
+  if (prevAvg === 0 && currAvg === 0) return { direction: "flat", pct: 0 };
+  if (prevAvg === 0) return { direction: "up", pct: 100 };
+  const diff = Math.round(((currAvg - prevAvg) / prevAvg) * 100);
+  if (diff > 0) return { direction: "up", pct: diff };
+  if (diff < 0) return { direction: "down", pct: Math.abs(diff) };
+  return { direction: "flat", pct: 0 };
+}
+
 function ExpandableRow({
   report,
   canDelete,
   handleDelete,
+  onReviewed,
 }: {
   report: TaskReport;
   canDelete: boolean;
   handleDelete: (id: string, date: string) => Promise<void>;
+  onReviewed: (id: string, comment: string) => void;
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
+  const [reviewComment, setReviewComment] = useState(report.managerComment ?? "");
+  const [rating, setRating] = useState<number>(0);
+  const [reviewSaving, setReviewSaving] = useState(false);
   const router = useRouter();
 
   const morningItems = report.morningAgenda?.items ?? [];
@@ -186,37 +315,67 @@ function ExpandableRow({
     Number(pendingItems.reduce((s, i) => s + (i.actualHours ?? 0), 0));
   const user = report.user;
   const initials =
-    `${user?.firstName?.[0] ?? ""}${user?.lastName?.[0] ?? ""}`.toUpperCase();
+    `${user?.firstName?.[0] ?? ""}${user?.lastName?.[0] ?? ""}`.toUpperCase() || "?";
+  const fullName = [user?.firstName, user?.lastName].filter(Boolean).join(" ").trim();
+  const userAny = user as (typeof user & { role?: { name?: string } | string; department?: { name?: string } | string; designation?: string; userRole?: Array<{ name?: string }> }) | undefined;
+  const roleLabel =
+    typeof userAny?.role === "string"
+      ? userAny.role
+      : userAny?.role?.name || userAny?.userRole?.[0]?.name || userAny?.designation || "";
+  const deptLabel =
+    typeof userAny?.department === "string"
+      ? userAny.department
+      : userAny?.department?.name || "";
+  const subtitle = [roleLabel, deptLabel].filter(Boolean).join(" · ") || user?.email || "";
+  const avatarTone = getAvatarTone(user?.id || fullName || report.id);
+
+  const plannedCount = morningItems.length;
+  const doneCount = completedItems.length;
+  const taskPct = plannedCount > 0 ? Math.min(100, Math.round((doneCount / plannedCount) * 100)) : 0;
+
+  const diffHours = totalActual - totalEst;
+  const isEveningPending = !report.eveningReport?.isSubmitted && totalActual === 0 && totalEst > 0;
+  const hoursPct = totalEst > 0 ? Math.min(100, Math.round((totalActual / totalEst) * 100)) : totalActual > 0 ? 100 : 0;
+  const varianceChip = isEveningPending
+    ? { label: "Pending", cls: "bg-slate-100 text-slate-500 border-slate-200/80 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700" }
+    : totalEst === 0 && totalActual === 0
+    ? { label: "No est.", cls: "bg-slate-100 text-slate-500 border-slate-200/80 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700" }
+    : Math.abs(diffHours) < 0.05
+    ? { label: "On track", cls: "bg-emerald-50/90 text-emerald-700 border-emerald-200/80 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800/60" }
+    : diffHours > 0
+    ? { label: `+${diffHours.toFixed(1)}h over`, cls: "bg-amber-50/90 text-amber-700 border-amber-200/80 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800/60" }
+    : { label: `${Math.abs(diffHours).toFixed(1)}h under`, cls: "bg-sky-50/90 text-sky-700 border-sky-200/80 dark:bg-sky-950/40 dark:text-sky-300 dark:border-sky-800/60" };
 
   return (
     <>
       <tr
-        className="text-nowrap border-b border-slate-100 dark:border-slate-700/60 hover:bg-slate-50/70 dark:hover:bg-slate-800/50 transition-colors cursor-pointer group"
+        className="text-nowrap border-b border-slate-100 dark:border-slate-800/80 hover:bg-slate-50/90 dark:hover:bg-slate-800/40 transition-all duration-150 ease-out cursor-pointer group"
         onClick={() => router.push(`/report/detail/${report.id}`)}
       >
         <td className="px-5 py-3.5">
           <div className="flex items-center gap-3">
-            <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-cyan-600 to-cyan-500 flex items-center justify-center text-white text-xs font-bold shrink-0 ring-2 ring-white dark:ring-slate-800 shadow-2xs">
+            <div className={`w-8.5 h-8.5 rounded-full flex items-center justify-center text-xs font-semibold shrink-0 ring-1 ${avatarTone}`}>
               {initials}
             </div>
-            <div>
-              <p className="text-xs font-bold text-slate-900 dark:text-white leading-tight group-hover:text-cyan-600 dark:group-hover:text-cyan-400 transition-colors">
-                {user?.firstName} {user?.lastName}
+            <div className="min-w-0">
+              <p className="text-[13px] font-medium text-slate-900 dark:text-white leading-tight group-hover:text-[#01728e] dark:group-hover:text-cyan-400 transition-colors">
+                {fullName || "Unassigned"}
               </p>
-              <p className="text-[10px] text-slate-400 dark:text-slate-500 font-mono mt-0.5">
-                {user?.company ?? "—"}
-              </p>
+              {subtitle && (
+                <p className="text-[11px] text-slate-400 dark:text-slate-500 mt-0.5 truncate max-w-[190px]">
+                  {subtitle}
+                </p>
+              )}
             </div>
           </div>
         </td>
 
         <td className="px-5 py-3.5">
           <div className="flex flex-col">
-            <span className="text-xs font-bold text-slate-900 dark:text-white">
-              { FormatDate(report.reportDate)}
-              
+            <span className="text-xs font-medium text-slate-800 dark:text-white">
+              {FormatDate(report.reportDate)}
             </span>
-            <span className="text-[10px] text-slate-400 font-medium">
+            <span className="text-[10.5px] text-slate-400 font-normal">
               {FormatWeekday(report.reportDate)}
             </span>
           </div>
@@ -227,57 +386,55 @@ function ExpandableRow({
         </td>
 
         <td className="px-5 py-3.5">
-          <div className="flex items-center gap-1.5 text-xs">
-            <span className="font-bold text-slate-900 dark:text-white tabular-nums">
-              {morningItems.length}
+          <div className="flex items-center gap-2.5 min-w-[96px]">
+            <div className="h-1.5 w-16 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+              <div
+                className={`h-full rounded-full transition-all duration-300 ${
+                  taskPct === 100 && plannedCount > 0
+                    ? "bg-emerald-500"
+                    : taskPct > 0
+                    ? "bg-cyan-500"
+                    : "bg-slate-300 dark:bg-slate-600"
+                }`}
+                style={{ width: `${taskPct}%` }}
+              />
+            </div>
+            <span className="text-xs font-medium text-slate-700 dark:text-slate-200 tabular-nums">
+              {doneCount}/{plannedCount}
             </span>
-            <span className="text-[11px] text-slate-400 font-medium">{t("planned")}</span>
-            <span className="text-slate-200 dark:text-slate-700">|</span>
-            <span className="font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
-              {completedItems.length}
-            </span>
-            <span className="text-[11px] text-slate-400 font-medium">{t("done")}</span>
           </div>
         </td>
 
         <td className="px-5 py-3.5">
-          <div className="flex flex-col gap-1 min-w-[150px]">
-            <div className="flex items-center gap-1.5">
-              <span className="text-[10px] text-slate-400 font-medium w-9">{t("est")}</span>
-              <div className="h-1.5 flex-1 bg-slate-100 dark:bg-slate-700 rounded-full overflow-hidden">
+          <div className="flex items-center gap-2.5 min-w-[180px]">
+            <div className="flex flex-col gap-1 flex-1 min-w-[80px]">
+              <div className="flex items-center justify-between text-[11px] tabular-nums">
+                <span className="font-medium text-slate-700 dark:text-slate-200">{totalActual.toFixed(1)}h</span>
+                <span className="text-slate-400">/ {totalEst.toFixed(1)}h</span>
+              </div>
+              <div className="h-1.5 w-full bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
                 <div
-                  className="h-full bg-cyan-500 rounded-full"
-                  style={{ width: `${Math.min((totalEst / 8) * 100, 100)}%` }}
+                  className={`h-full rounded-full transition-all duration-300 ${
+                    diffHours > 0.05 ? "bg-amber-500" : "bg-emerald-500"
+                  }`}
+                  style={{ width: `${hoursPct}%` }}
                 />
               </div>
-              <span className="text-xs font-bold text-slate-700 dark:text-slate-300 tabular-nums w-10 text-right">
-                {totalEst.toFixed(1)}h
-              </span>
             </div>
-            <div className="flex items-center gap-1.5">
-              <span className="text-[10px] text-slate-400 font-medium w-9">
-                {t("actual")}
-              </span>
-              <div className="h-1.5 flex-1 bg-slate-100 dark:bg-slate-700 rounded-full overflow-hidden">
-                <div
-                  className="h-full bg-emerald-500 rounded-full"
-                  style={{
-                    width: `${Math.min((totalActual / 8) * 100, 100)}%`,
-                  }}
-                />
-              </div>
-              <span className="text-xs font-bold text-slate-700 dark:text-slate-300 tabular-nums w-10 text-right">
-                {totalActual.toFixed(1)}h
-              </span>
-            </div>
+            <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10.5px] font-medium border shrink-0 ${varianceChip.cls}`}>
+              {varianceChip.label}
+            </span>
           </div>
         </td>
 
-        <td className="px-5 py-3.5">
+        <td className="px-5 py-3.5 text-center">
           {report.eveningReport?.overallMood ? (
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200/60 dark:border-slate-700/60 capitalize">
-              <span>{MOOD_EMOJI[report.eveningReport.overallMood] ?? "•"}</span>
-              <span className="text-[11px]">{t(report.eveningReport.overallMood)}</span>
+            <span
+              title={t(report.eveningReport.overallMood)}
+              aria-label={t(report.eveningReport.overallMood)}
+              className="inline-flex items-center justify-center text-lg leading-none cursor-default select-none"
+            >
+              {MOOD_EMOJI[report.eveningReport.overallMood] ?? "•"}
             </span>
           ) : (
             <span className="text-slate-400 dark:text-slate-500 text-xs">—</span>
@@ -286,12 +443,13 @@ function ExpandableRow({
 
         <td className="px-5 py-3.5">
           {report.isReviewed ? (
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-purple-50 text-purple-700 dark:bg-purple-950/40 dark:text-purple-300 border border-purple-200/60 dark:border-purple-800/60">
-              <span className="w-1.5 h-1.5 rounded-full bg-purple-500" />{" "}
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-violet-50/90 text-violet-700 dark:bg-violet-950/40 dark:text-violet-300 border border-violet-200/80 dark:border-violet-800/60">
+              <span className="w-1.5 h-1.5 rounded-full bg-violet-500" />
               {t("reviewed")}
             </span>
           ) : (
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400 border border-slate-200/60 dark:border-slate-700/60">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-slate-100/90 text-slate-500 dark:bg-slate-800 dark:text-slate-400 border border-slate-200/80 dark:border-slate-700/60">
+              <span className="w-1.5 h-1.5 rounded-full bg-slate-400" />
               {t("pending")}
             </span>
           )}
@@ -330,188 +488,319 @@ function ExpandableRow({
       </tr>
 
       {open && (
-        <tr className="bg-slate-50/80 dark:bg-gray-800/60 border-b border-gray-100 dark:border-gray-700">
-          <td colSpan={9} className="px-6 py-5">
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-              <div className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-100 dark:border-gray-700 p-4 shadow-sm">
-                <div className="flex items-center gap-2 mb-3">
-                  <span className="text-lg">🌅</span>
-                  <h4 className="text-sm font-extrabold text-gray-900 dark:text-white">
-                    {t("morning_agenda")}
-                  </h4>
-                  {report.morningAgenda?.goals && (
-                    <span className="ml-auto text-xs text-gray-500 dark:text-gray-400 italic max-w-[200px] truncate">
-                      "{report.morningAgenda.goals}"
-                    </span>
-                  )}
+        <tr className="bg-slate-50/70 dark:bg-slate-900/60 border-b border-slate-200/80 dark:border-slate-800">
+          <td colSpan={9} className="px-5 py-0">
+            <motion.div
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: "auto" }}
+              transition={{ duration: 0.2, ease: "easeOut" }}
+              className="overflow-hidden py-5 space-y-4"
+            >
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                {/* Morning Agenda Card */}
+                <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-4.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+                  <div className="flex items-center justify-between gap-2 mb-3.5 pb-3 border-b border-slate-100 dark:border-slate-800">
+                    <div className="flex items-center gap-2.5">
+                      <span className="w-7 h-7 rounded-lg bg-amber-50 dark:bg-amber-950/50 text-amber-600 dark:text-amber-400 border border-amber-200/70 dark:border-amber-800/60 flex items-center justify-center">
+                        <Sun size={15} />
+                      </span>
+                      <h4 className="text-sm font-medium text-slate-800 dark:text-white">
+                        {t("morning_agenda")}
+                      </h4>
+                    </div>
+                    {report.morningAgenda?.goals && (
+                      <span
+                        title={report.morningAgenda.goals}
+                        className="text-xs text-slate-500 dark:text-slate-400 italic max-w-[220px] truncate"
+                      >
+                        &ldquo;{report.morningAgenda.goals}&rdquo;
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="space-y-2.5">
+                    {morningItems.length === 0 ? (
+                      <p className="text-xs text-slate-400 italic py-4 text-center">
+                        {t("no_items_planned")}
+                      </p>
+                    ) : (
+                      morningItems.map((item, idx) => (
+                        <div
+                          key={idx}
+                          className="flex items-start justify-between gap-3 p-3 rounded-xl bg-slate-50/80 dark:bg-slate-800/50 border border-slate-200/60 dark:border-slate-800"
+                        >
+                          <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                            <span className="w-5 h-5 rounded-md bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 text-[11px] font-medium text-slate-600 dark:text-slate-300 flex items-center justify-center shrink-0 mt-0.5 tabular-nums">
+                              {idx + 1}
+                            </span>
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <span className="text-xs font-medium text-slate-800 dark:text-white">
+                                  {item.title}
+                                </span>
+                                {item.priority && (
+                                  <span
+                                    className={`px-1.5 py-0.5 rounded text-[10px] font-medium uppercase ${PRIORITY_BADGE[item.priority] ?? PRIORITY_BADGE.low}`}
+                                  >
+                                    {item.priority}
+                                  </span>
+                                )}
+                                {item.linkedTaskId && (
+                                  <span className="px-1.5 py-0.5 rounded text-[10px] font-mono font-medium bg-cyan-50 text-cyan-700 dark:bg-cyan-900/30 dark:text-cyan-400">
+                                    {item.linkedTaskId}
+                                  </span>
+                                )}
+                              </div>
+                              {item.description && (
+                                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 line-clamp-2">
+                                  {item.description}
+                                </p>
+                              )}
+                            </div>
+                          </div>
+                          <div className="flex flex-col items-end gap-1 shrink-0">
+                            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10.5px] font-medium bg-sky-50 text-sky-700 border border-sky-200/70 dark:bg-sky-950/40 dark:text-sky-300 dark:border-sky-800/60">
+                              Planned
+                            </span>
+                            <span className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                              Est {item.estimatedHours ?? 0}h
+                            </span>
+                          </div>
+                        </div>
+                      ))
+                    )}
+                  </div>
                 </div>
-                <div className="space-y-2">
-                  {morningItems.length === 0 ? (
-                    <p className="text-xs text-gray-400 italic">
-                      {t("no_items_planned")}
-                    </p>
+
+                {/* Evening Report Card */}
+                <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-4.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+                  <div className="flex items-center justify-between gap-2 mb-3.5 pb-3 border-b border-slate-100 dark:border-slate-800">
+                    <div className="flex items-center gap-2.5">
+                      <span className="w-7 h-7 rounded-lg bg-cyan-50 dark:bg-cyan-950/50 text-[#01728e] dark:text-cyan-400 border border-cyan-200/70 dark:border-cyan-800/60 flex items-center justify-center">
+                        <Moon size={15} />
+                      </span>
+                      <h4 className="text-sm font-medium text-slate-800 dark:text-white">
+                        {t("evening_report")}
+                      </h4>
+                    </div>
+                    {report.eveningReport?.overallMood && (
+                      <span
+                        title={t(report.eveningReport.overallMood)}
+                        className="inline-flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400"
+                      >
+                        <span className="text-base leading-none">{MOOD_EMOJI[report.eveningReport.overallMood]}</span>
+                        <span className="capitalize">{t(report.eveningReport.overallMood)}</span>
+                      </span>
+                    )}
+                  </div>
+
+                  {report.eveningReport?.isSubmitted ? (
+                    <div className="space-y-3">
+                      {report.eveningReport.completedItems.map((item, index) => {
+                        const est = item.estimatedHours ?? 0;
+                        const act = item.actualHours ?? 0;
+                        return (
+                          <div
+                            key={index}
+                            className="flex items-start justify-between gap-3 p-3 rounded-xl bg-emerald-50/40 dark:bg-emerald-950/15 border border-emerald-200/60 dark:border-emerald-800/40"
+                          >
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <CheckCircle2 size={14} className="text-emerald-600 dark:text-emerald-400 shrink-0" />
+                                <span className="text-xs font-medium text-slate-800 dark:text-white">
+                                  {item.title}
+                                </span>
+                                {item.priority && (
+                                  <span
+                                    className={`px-1.5 py-0.5 rounded text-[10px] font-medium uppercase ${PRIORITY_BADGE[item.priority] ?? PRIORITY_BADGE.low}`}
+                                  >
+                                    {item.priority}
+                                  </span>
+                                )}
+                              </div>
+                              {item.description && (
+                                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 line-clamp-2 pl-5">
+                                  {item.description}
+                                </p>
+                              )}
+                            </div>
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-white dark:bg-slate-800 border border-emerald-200/70 dark:border-emerald-800/60 text-emerald-700 dark:text-emerald-300 tabular-nums shrink-0">
+                              Est {est}h → Actual {act}h ✓
+                            </span>
+                          </div>
+                        );
+                      })}
+
+                      {pendingItems.length > 0 && (
+                        <div className="space-y-2">
+                          {pendingItems.map((item, idx) => (
+                            <div
+                              key={idx}
+                              className="flex items-start justify-between gap-3 p-3 rounded-xl bg-amber-50/40 dark:bg-amber-950/15 border border-amber-200/60 dark:border-amber-800/40"
+                            >
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  <Clock size={13} className="text-amber-600 dark:text-amber-400 shrink-0" />
+                                  <span className="text-xs font-medium text-slate-800 dark:text-white">
+                                    {item.title}
+                                  </span>
+                                  <span className="px-1.5 py-0.5 rounded text-[10px] font-medium capitalize bg-amber-100/80 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300">
+                                    {String(item.status).replace(/_/g, " ")}
+                                  </span>
+                                </div>
+                                {item.blockerReason && (
+                                  <p className="text-[11px] text-rose-600 dark:text-rose-400 mt-1 pl-5">
+                                    Blocker: {item.blockerReason}
+                                  </p>
+                                )}
+                              </div>
+                              <span className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
+                                Est {item.estimatedHours ?? 0}h → Actual {item.actualHours ?? 0}h
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      {/* Highlighted Evening Notes & Blockers */}
+                      {report.eveningReport.blockers && (
+                        <div className="p-3 rounded-xl bg-rose-50/90 dark:bg-rose-950/30 border border-rose-200/80 dark:border-rose-800/60 flex items-start gap-2.5">
+                          <AlertTriangle size={15} className="text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
+                          <div>
+                            <p className="text-[10.5px] font-semibold text-rose-700 dark:text-rose-300 uppercase tracking-wider mb-0.5">
+                              {t("blockers_2")}
+                            </p>
+                            <p className="text-xs text-slate-700 dark:text-slate-200 whitespace-pre-line">
+                              {report.eveningReport.blockers}
+                            </p>
+                          </div>
+                        </div>
+                      )}
+                      {report.eveningReport.achievements && (
+                        <div className="p-3 rounded-xl bg-emerald-50/80 dark:bg-emerald-950/25 border border-emerald-200/70 dark:border-emerald-800/60 flex items-start gap-2.5">
+                          <Trophy size={15} className="text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                          <div>
+                            <p className="text-[10.5px] font-semibold text-emerald-700 dark:text-emerald-300 uppercase tracking-wider mb-0.5">
+                              {t("achievements")}
+                            </p>
+                            <p className="text-xs text-slate-700 dark:text-slate-200 whitespace-pre-line">
+                              {report.eveningReport.achievements}
+                            </p>
+                          </div>
+                        </div>
+                      )}
+                      {report.eveningReport.tomorrowPlan && (
+                        <div className="p-3 rounded-xl bg-sky-50/80 dark:bg-sky-950/25 border border-sky-200/70 dark:border-sky-800/60 flex items-start gap-2.5">
+                          <Calendar size={15} className="text-sky-600 dark:text-sky-400 shrink-0 mt-0.5" />
+                          <div>
+                            <p className="text-[10.5px] font-semibold text-sky-700 dark:text-sky-300 uppercase tracking-wider mb-0.5">
+                              {t("tomorrow_s_plan")}
+                            </p>
+                            <p className="text-xs text-slate-700 dark:text-slate-200 whitespace-pre-line">
+                              {report.eveningReport.tomorrowPlan}
+                            </p>
+                          </div>
+                        </div>
+                      )}
+                    </div>
                   ) : (
-                    morningItems.map((item, idx) => (
-                      <div
-                        key={idx}
-                        className="flex items-start gap-3 p-3 rounded-xl bg-gray-50 dark:bg-gray-800 border border-gray-100 dark:border-gray-700"
-                      >
-                        <ProgressRing pct={item.completionPercentage} />
-                        <div className="flex-1 min-w-0">
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <span className="text-sm font-bold text-gray-800 dark:text-white">
-                              {item.title}
-                            </span>
-                            {item.priority && (
-                              <span
-                                className={`px-1.5 py-0.5 rounded text-[10px] font-bold uppercase ${PRIORITY_BADGE[item.priority] ?? PRIORITY_BADGE.low}`}
-                              >
-                                {item.priority}
-                              </span>
-                            )}
-                            {item.linkedTaskId && (
-                              <span className="px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-cyan-50 text-cyan-600 dark:bg-cyan-900/30 dark:text-cyan-400">
-                                {item.linkedTaskId}
-                              </span>
-                            )}
-                          </div>
-                          {item.description && (
-                            <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-0.5 line-clamp-2">
-                              {item.description}
-                            </p>
-                          )}
-                          <div className="flex items-center gap-3 mt-1">
-                            <span className="text-[10px] text-gray-400">
-                              {t("est_3")}{" "}
-                              <b className="text-gray-600 dark:text-gray-300">
-                                {item.estimatedHours ?? "—"}h
-                              </b>
-                            </span>
-                          </div>
-                        </div>
-                      </div>
-                    ))
+                    <div className="flex flex-col items-center justify-center h-28 text-slate-400 dark:text-slate-500 gap-2">
+                      <Moon size={22} className="opacity-50" />
+                      <p className="text-xs font-medium">
+                        {t("evening_report_not_submitted_yet")}
+                      </p>
+                    </div>
                   )}
                 </div>
               </div>
 
-              <div className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-100 dark:border-gray-700 p-4 shadow-sm">
-                <div className="flex items-center gap-2 mb-3">
-                  <span className="text-lg">🌆</span>
-                  <h4 className="text-sm font-extrabold text-gray-900 dark:text-white">
-                    {t("evening_report")}
-                  </h4>
-                  {report.eveningReport?.overallMood && (
-                    <span className="ml-auto text-base">
-                      {MOOD_EMOJI[report.eveningReport.overallMood]}
+              {/* Admin Review & Feedback Action Panel */}
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)]"
+              >
+                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5">
+                    <span className="w-7 h-7 rounded-lg bg-violet-50 dark:bg-violet-950/50 text-violet-600 dark:text-violet-400 border border-violet-200/70 dark:border-violet-800/60 flex items-center justify-center shrink-0">
+                      <MessageSquare size={14} />
                     </span>
-                  )}
-                </div>
+                    <div>
+                      <p className="text-xs font-medium text-slate-800 dark:text-white">
+                        Admin Review &amp; Feedback
+                      </p>
+                      <p className="text-[11px] text-slate-400">
+                        {report.isReviewed
+                          ? "Reviewed — update your feedback anytime"
+                          : "Leave a rating or comment and mark this report as reviewed"}
+                      </p>
+                    </div>
+                  </div>
 
-                {report.eveningReport?.isSubmitted ? (
-                  <div className="space-y-3">
-                    {report.eveningReport.completedItems.map((item, index) => (
-                      <div
-                        key={index}
-                        className="flex items-start gap-3 p-3 rounded-xl bg-gray-50 dark:bg-gray-800 border border-gray-100 dark:border-gray-700"
+                  {/* Star Rating */}
+                  <div className="flex items-center gap-1">
+                    <span className="text-[11px] text-slate-400 mr-1.5">Rating:</span>
+                    {[1, 2, 3, 4, 5].map((star) => (
+                      <button
+                        key={star}
+                        type="button"
+                        onClick={() => setRating(star === rating ? 0 : star)}
+                        aria-label={`Rate ${star} star${star > 1 ? "s" : ""}`}
+                        className="p-0.5 transition-transform hover:scale-110 cursor-pointer"
                       >
-                        <ProgressRing pct={item.completionPercentage} />
-                        <div className="flex-1 min-w-0">
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <span className="text-sm font-bold text-gray-800 dark:text-white">
-                              {item.title}
-                            </span>
-                            {item.priority && (
-                              <span
-                                className={`px-1.5 py-0.5 rounded text-[10px] font-bold uppercase ${PRIORITY_BADGE[item.priority] ?? PRIORITY_BADGE.low}`}
-                              >
-                                {item.priority}
-                              </span>
-                            )}
-                            {item.linkedTaskId && (
-                              <span className="px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-cyan-50 text-cyan-600 dark:bg-cyan-900/30 dark:text-cyan-400">
-                                {item.linkedTaskId}
-                              </span>
-                            )}
-                          </div>
-                          {item.description && (
-                            <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-0.5 line-clamp-2">
-                              {item.description}
-                            </p>
-                          )}
-                          <div className="flex items-center gap-3 mt-1">
-                            <span className="text-[10px] text-gray-400">
-                              {t("est_3")}{" "}
-                              <b className="text-gray-600 dark:text-gray-300">
-                                {item.estimatedHours ?? "—"}h
-                              </b>
-                            </span>
-                          </div>
-                        </div>
-                      </div>
+                        <Star
+                          size={15}
+                          className={
+                            star <= rating
+                              ? "fill-amber-400 text-amber-400"
+                              : "text-slate-300 dark:text-slate-600"
+                          }
+                        />
+                      </button>
                     ))}
-
-                    {report.eveningReport.achievements && (
-                      <div className="p-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-900/20 border border-emerald-100 dark:border-emerald-800">
-                        <p className="text-[10px] font-bold text-emerald-700 dark:text-emerald-400 uppercase tracking-wider mb-1">
-                          {t("achievements")}
-                        </p>
-                        <p className="text-xs text-gray-700 dark:text-gray-300 whitespace-pre-line">
-                          {report.eveningReport.achievements}
-                        </p>
-                      </div>
-                    )}
-                    {report.eveningReport.blockers && (
-                      <div className="p-2.5 rounded-xl bg-red-50 dark:bg-red-900/20 border border-red-100 dark:border-red-800">
-                        <p className="text-[10px] font-bold text-red-600 dark:text-red-400 uppercase tracking-wider mb-1">
-                          {t("blockers_2")}
-                        </p>
-                        <p className="text-xs text-gray-700 dark:text-gray-300 whitespace-pre-line">
-                          {report.eveningReport.blockers}
-                        </p>
-                      </div>
-                    )}
-                    {report.eveningReport.tomorrowPlan && (
-                      <div className="p-2.5 rounded-xl bg-blue-50 dark:bg-blue-900/20 border border-blue-100 dark:border-blue-800">
-                        <p className="text-[10px] font-bold text-blue-600 dark:text-blue-400 uppercase tracking-wider mb-1">
-                          {t("tomorrow_s_plan")}
-                        </p>
-                        <p className="text-xs text-gray-700 dark:text-gray-300 whitespace-pre-line">
-                          {report.eveningReport.tomorrowPlan}
-                        </p>
-                      </div>
-                    )}
-                    {pendingItems.length > 0 && (
-                      <div className="flex items-center gap-2 text-xs text-amber-600 dark:text-amber-400 font-semibold">
-                        <span>⏳</span> {pendingItems.length}{" "}
-                        {t("task_s_carried_forward")}
-                      </div>
-                    )}
-                  </div>
-                ) : (
-                  <div className="flex flex-col items-center justify-center h-28 text-gray-300 dark:text-gray-600">
-                    <span className="text-3xl mb-2">🌙</span>
-                    <p className="text-xs font-semibold">
-                      {t("evening_report_not_submitted_yet")}
-                    </p>
-                  </div>
-                )}
-              </div>
-
-              {report.managerComment && (
-                <div className="lg:col-span-2 p-3 rounded-xl bg-cyan-50 dark:bg-cyan-900/20 border border-cyan-100 dark:border-cyan-800 flex items-start gap-2">
-                  <span className="text-base shrink-0">💬</span>
-                  <div>
-                    <p className="text-[10px] font-bold text-cyan-600 dark:text-cyan-400 uppercase tracking-wider mb-0.5">
-                      {t("manager_comment")}
-                    </p>
-                    <p className="text-xs text-gray-700 dark:text-gray-300">
-                      {report.managerComment}
-                    </p>
                   </div>
                 </div>
-              )}
-            </div>
+
+                <div className="mt-3 flex flex-col sm:flex-row gap-2.5">
+                  <textarea
+                    rows={2}
+                    value={reviewComment}
+                    onChange={(e) => setReviewComment(e.target.value)}
+                    placeholder="Write feedback or review comment for the employee..."
+                    className="flex-1 rounded-xl border border-slate-200/90 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-800/60 px-3.5 py-2 text-xs text-slate-800 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:bg-white dark:focus:bg-slate-900 focus:ring-2 focus:ring-violet-500/20 focus:border-violet-400 resize-none"
+                  />
+                  <button
+                    type="button"
+                    disabled={reviewSaving}
+                    onClick={async () => {
+                      setReviewSaving(true);
+                      try {
+                        const finalComment = [
+                          rating > 0 ? `[Rating: ${rating}/5]` : "",
+                          reviewComment.trim(),
+                        ]
+                          .filter(Boolean)
+                          .join(" ");
+                        await TaskReportService.reviewReport(report.id, finalComment);
+                        onReviewed(report.id, finalComment);
+                        toast.success("Report marked as reviewed");
+                      } catch {
+                        toast.error("Could not save review. Please try again.");
+                      } finally {
+                        setReviewSaving(false);
+                      }
+                    }}
+                    className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-[#01728e] hover:bg-[#015f77] text-white text-xs font-medium transition-colors disabled:opacity-50 shrink-0 cursor-pointer self-end sm:self-stretch"
+                  >
+                    <Check size={14} />
+                    {reviewSaving
+                      ? "Saving…"
+                      : report.isReviewed
+                      ? "Update Review"
+                      : "Mark as Reviewed"}
+                  </button>
+                </div>
+              </div>
+            </motion.div>
           </td>
         </tr>
       )}
@@ -521,16 +810,49 @@ function ExpandableRow({
 
 function SkeletonRow() {
   return (
-    <tr className="animate-pulse border-b border-gray-50 dark:border-gray-700/60">
-      {Array.from({ length: 8 }).map((_, i) => (
-        <td key={i} className="px-5 py-4">
-          <div
-            className={`h-4 bg-gray-100 dark:bg-gray-700 rounded-lg ${
-              i === 0 ? "w-32" : i === 1 ? "w-20" : "w-16"
-            }`}
-          />
-        </td>
-      ))}
+    <tr className="animate-pulse border-b border-slate-100 dark:border-slate-800/80">
+      <td className="px-5 py-3.5">
+        <div className="flex items-center gap-3">
+          <div className="w-8.5 h-8.5 rounded-full bg-slate-200/80 dark:bg-slate-800 shrink-0" />
+          <div className="space-y-1.5">
+            <div className="h-3.5 w-24 rounded bg-slate-200/80 dark:bg-slate-800" />
+            <div className="h-2.5 w-16 rounded bg-slate-100 dark:bg-slate-800/60" />
+          </div>
+        </div>
+      </td>
+      <td className="px-5 py-3.5">
+        <div className="space-y-1.5">
+          <div className="h-3.5 w-20 rounded bg-slate-200/80 dark:bg-slate-800" />
+          <div className="h-2.5 w-14 rounded bg-slate-100 dark:bg-slate-800/60" />
+        </div>
+      </td>
+      <td className="px-5 py-3.5">
+        <div className="h-5 w-24 rounded-full bg-slate-200/70 dark:bg-slate-800" />
+      </td>
+      <td className="px-5 py-3.5">
+        <div className="flex items-center gap-2">
+          <div className="h-1.5 w-16 rounded-full bg-slate-200/80 dark:bg-slate-800" />
+          <div className="h-3 w-7 rounded bg-slate-200/70 dark:bg-slate-800" />
+        </div>
+      </td>
+      <td className="px-5 py-3.5">
+        <div className="flex items-center gap-2">
+          <div className="h-4 w-24 rounded bg-slate-200/70 dark:bg-slate-800" />
+          <div className="h-5 w-14 rounded-full bg-slate-100 dark:bg-slate-800/60" />
+        </div>
+      </td>
+      <td className="px-5 py-3.5 text-center">
+        <div className="h-5 w-5 rounded-full bg-slate-200/70 dark:bg-slate-800 mx-auto" />
+      </td>
+      <td className="px-5 py-3.5">
+        <div className="h-5 w-20 rounded-full bg-slate-200/70 dark:bg-slate-800" />
+      </td>
+      <td className="px-3 py-3.5">
+        <div className="h-5 w-5 rounded bg-slate-100 dark:bg-slate-800/60 mx-auto" />
+      </td>
+      <td className="px-5 py-3.5">
+        <div className="h-5 w-5 rounded bg-slate-100 dark:bg-slate-800/60 mx-auto" />
+      </td>
     </tr>
   );
 }
@@ -657,6 +979,7 @@ const TaskReportListPage = (): JSX.Element => {
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [filterStatus, setFilterStatus] = useState("");
+  const [onlyCompletedFilter, setOnlyCompletedFilter] = useState(false);
   const [search, setSearch] = useState("");
   const debounceRef = useRef<NodeJS.Timeout | null>(null);
   const [usersData, setUsersData] = useState<User[]>([]);
@@ -688,30 +1011,36 @@ const TaskReportListPage = (): JSX.Element => {
   const [statusDropdown, setStatusDropdown] = useState(false);
 
 const STATUS_OPTIONS = [
-  { value: "", label: t("all_statuses") },
+  { value: "", label: stripLeadingEmoji(t("all_statuses")), dot: "bg-slate-400" },
   {
     value: TASK_REPORT_STATUS.MORNING_PENDING,
-    label: t("morning_pending_2"),
+    label: stripLeadingEmoji(t("morning_pending_2")),
+    dot: "bg-amber-500",
   },
   {
     value: TASK_REPORT_STATUS.EVENING_PENDING,
-    label: t("evening_pending_2"),
+    label: stripLeadingEmoji(t("evening_pending_2")),
+    dot: "bg-amber-500",
   },
   {
     value: TASK_REPORT_STATUS.COMPLETED_PENDING_REVIEW,
-    label: t("complete_pending_review"),
+    label: stripLeadingEmoji(t("complete_pending_review")),
+    dot: "bg-sky-500",
   },
   {
     value: TASK_REPORT_STATUS.SUBMITTED,
-    label: t("submitted_3"),
+    label: stripLeadingEmoji(t("submitted_3")),
+    dot: "bg-emerald-500",
   },
   {
     value: TASK_REPORT_STATUS.REVIEWED,
-    label: t("reviewed_2"),
+    label: stripLeadingEmoji(t("reviewed_2")),
+    dot: "bg-violet-500",
   },
-   {
+  {
     value: TASK_REPORT_STATUS.NOT_SUBMIT,
-    label: t("not_submit"),
+    label: stripLeadingEmoji(t("not_submit")),
+    dot: "bg-slate-400",
   },
 ];
 
@@ -900,7 +1229,7 @@ const STATUS_OPTIONS = [
   };
 
   // ✅ Robust role filter that checks all possible user role structures
-  const filteredReports = selectedRole
+  const roleFilteredReports = selectedRole
     ? reports.filter((r) => {
         const user = r.user as any;
         if (!user) return false;
@@ -957,6 +1286,12 @@ const STATUS_OPTIONS = [
       })
     : reports;
 
+  const filteredReports = onlyCompletedFilter
+    ? roleFilteredReports.filter(
+        (r) => (r.eveningReport?.completedItems?.length ?? 0) > 0
+      )
+    : roleFilteredReports;
+
   const totalReports = filteredReports.length;
   const reviewed = filteredReports.filter((r) => r.isReviewed).length;
   const eveningDone = filteredReports.filter(
@@ -978,9 +1313,51 @@ const STATUS_OPTIONS = [
       )
     : 0;
 
+  // Chronological series for KPI sparklines & period-over-period trends
+  const chronologicalReports = [...filteredReports].sort(
+    (a, b) =>
+      new Date(a.reportDate).getTime() - new Date(b.reportDate).getTime()
+  );
+
+  const dailyCountsMap = new Map<string, number>();
+  chronologicalReports.forEach((r) => {
+    const key = r.reportDate ? r.reportDate.slice(0, 10) : r.id;
+    dailyCountsMap.set(key, (dailyCountsMap.get(key) ?? 0) + 1);
+  });
+  const totalSpark = Array.from(dailyCountsMap.values());
+  const eveningSpark = chronologicalReports.map((r) =>
+    r.status === TASK_REPORT_STATUS.SUBMITTED ||
+    r.status === TASK_REPORT_STATUS.REVIEWED
+      ? 100
+      : 0
+  );
+  const reviewedSpark = chronologicalReports.map((r) =>
+    r.isReviewed ? 100 : 0
+  );
+  const completionSpark = chronologicalReports.map((r) => {
+    const items = r.eveningReport?.completedItems ?? [];
+    if (!items.length) return 0;
+    return Math.round(
+      items.reduce((s, i) => s + i.completionPercentage, 0) / items.length
+    );
+  });
+
+  const totalTrend = computeTrendDelta(totalSpark);
+  const eveningTrend = computeTrendDelta(eveningSpark);
+  const reviewedTrend = computeTrendDelta(reviewedSpark);
+  const completionTrend = computeTrendDelta(completionSpark);
+
+  const eveningRate = totalReports
+    ? Math.round((eveningDone / totalReports) * 100)
+    : 0;
+  const reviewedRate = totalReports
+    ? Math.round((reviewed / totalReports) * 100)
+    : 0;
+
   const hasActiveFilter =
     search ||
     filterStatus ||
+    onlyCompletedFilter ||
     dateFilter.fromDate ||
     dateFilter.toDate ||
     selectedDepartment ||
@@ -991,6 +1368,7 @@ const STATUS_OPTIONS = [
     setSearch("");
     setUserId("");
     setFilterStatus("");
+    setOnlyCompletedFilter(false);
     setCurrentPage(1);
     setDateFilter({ fromDate: "", toDate: "" });
     setShowDropdown(false);
@@ -1005,23 +1383,23 @@ const STATUS_OPTIONS = [
 
   return (
     <div className="">
-      <div className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900/50 p-6 shadow-2xs w-full mb-10">
+      <div className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900/90 p-5 sm:p-6 shadow-[0_1px_3px_rgba(15,23,42,0.03)] w-full mb-10">
         {/* Header */}
-        <div className="flex items-start justify-between gap-4 mb-6">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-cyan-50 dark:bg-cyan-950/50 border border-cyan-200/60 dark:border-cyan-800/60 flex items-center justify-center text-cyan-600 dark:text-cyan-400 shrink-0">
+        <div className="flex items-center justify-between gap-4 pb-5 mb-6 border-b border-slate-100 dark:border-slate-800">
+          <div className="flex items-center gap-3.5 min-w-0">
+            <div className="w-10 h-10 rounded-xl bg-cyan-50 dark:bg-cyan-950/50 border border-cyan-200/70 dark:border-cyan-800/60 flex items-center justify-center text-[#01728e] dark:text-cyan-400 shrink-0">
               <FileBarChart size={20} />
             </div>
-            <div>
-              <h1 className="text-xl font-bold text-slate-900 dark:text-white tracking-tight">
+            <div className="min-w-0">
+              <h1 className="text-xl font-semibold text-slate-900 dark:text-white tracking-tight">
                 {t("task_reports")}
               </h1>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">
                 {t("daily_task_reports_morning_agendas_evening_progress")}
               </p>
             </div>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={fetchReports}
@@ -1029,7 +1407,7 @@ const STATUS_OPTIONS = [
             >
               <RefreshCw
                 size={13}
-                className={isLoading ? "animate-spin text-cyan-600" : "text-slate-400"}
+                className={isLoading ? "animate-spin text-[#01728e] dark:text-cyan-400" : "text-slate-400"}
               />
               <span>{t("refresh")}</span>
             </button>
@@ -1038,74 +1416,213 @@ const STATUS_OPTIONS = [
 
         {/* Top 4 KPI Summary Metric Cards */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
-          <div className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/50 p-4 shadow-2xs flex items-center gap-4">
-            <div className="w-10 h-10 rounded-xl bg-blue-50 dark:bg-blue-950/50 border border-blue-200/60 dark:border-blue-800/60 flex items-center justify-center text-blue-600 dark:text-blue-400 shrink-0">
-              <FileText size={18} />
-            </div>
-            <div>
-              <div className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white tabular-nums">
-                {totalReports}
+          {/* 1. Total Reports */}
+          <button
+            type="button"
+            onClick={() => {
+              setFilterStatus("");
+              setOnlyCompletedFilter(false);
+              setCurrentPage(1);
+            }}
+            className={`text-left cursor-pointer rounded-2xl border bg-white dark:bg-slate-900 p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] hover:shadow-sm hover:-translate-y-0.5 transition-all duration-200 flex items-center justify-between gap-3 ${
+              !filterStatus && !onlyCompletedFilter
+                ? "border-[#01728e]/60 ring-2 ring-[#01728e]/20 dark:border-[#01728e]/70"
+                : "border-slate-200/80 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700"
+            }`}
+          >
+            <div className="flex items-start gap-3 min-w-0">
+              <div className="w-10 h-10 rounded-xl bg-blue-50 dark:bg-blue-950/50 border border-blue-200/60 dark:border-blue-800/60 flex items-center justify-center text-blue-600 dark:text-blue-400 shrink-0 mt-0.5">
+                <FileText size={18} />
               </div>
-              <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                {t("total_page")}
+              <div className="min-w-0">
+                <div className="text-xs font-medium text-slate-500 dark:text-slate-400 truncate">
+                  Total Reports
+                </div>
+                <div className="text-2xl font-semibold tracking-tight text-slate-900 dark:text-white tabular-nums mt-0.5">
+                  {totalReports}
+                </div>
+                <div className="mt-1 inline-flex items-center gap-1 text-[11px] font-medium">
+                  {totalTrend.direction === "up" ? (
+                    <span className="text-emerald-600 dark:text-emerald-400">
+                      ↑ {totalTrend.pct}% vs prior
+                    </span>
+                  ) : totalTrend.direction === "down" ? (
+                    <span className="text-rose-600 dark:text-rose-400">
+                      ↓ {totalTrend.pct}% vs prior
+                    </span>
+                  ) : (
+                    <span className="text-slate-400 dark:text-slate-500">
+                      {totalSpark.length} {totalSpark.length === 1 ? "day" : "days"} in view
+                    </span>
+                  )}
+                </div>
               </div>
             </div>
-          </div>
+            <MiniSparkline values={totalSpark} color="#3b82f6" id="total" />
+          </button>
 
-          <div className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/50 p-4 shadow-2xs flex items-center gap-4">
-            <div className="w-10 h-10 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200/60 dark:border-emerald-800/60 flex items-center justify-center text-emerald-600 dark:text-emerald-400 shrink-0">
-              <CheckCircle2 size={18} />
-            </div>
-            <div>
-              <div className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white tabular-nums">
-                {eveningDone}
+          {/* 2. Evening Submitted */}
+          <button
+            type="button"
+            onClick={() => {
+              setOnlyCompletedFilter(false);
+              setFilterStatus((prev) =>
+                prev === TASK_REPORT_STATUS.SUBMITTED
+                  ? ""
+                  : TASK_REPORT_STATUS.SUBMITTED
+              );
+              setCurrentPage(1);
+            }}
+            className={`text-left cursor-pointer rounded-2xl border bg-white dark:bg-slate-900 p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] hover:shadow-sm hover:-translate-y-0.5 transition-all duration-200 flex items-center justify-between gap-3 ${
+              filterStatus === TASK_REPORT_STATUS.SUBMITTED
+                ? "border-[#01728e]/60 ring-2 ring-[#01728e]/20 dark:border-[#01728e]/70"
+                : "border-slate-200/80 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700"
+            }`}
+          >
+            <div className="flex items-start gap-3 min-w-0">
+              <div className="w-10 h-10 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200/60 dark:border-emerald-800/60 flex items-center justify-center text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5">
+                <CheckCircle2 size={18} />
               </div>
-              <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                {t("evening_submitted")}
+              <div className="min-w-0">
+                <div className="text-xs font-medium text-slate-500 dark:text-slate-400 truncate">
+                  {t("evening_submitted")}
+                </div>
+                <div className="text-2xl font-semibold tracking-tight text-slate-900 dark:text-white tabular-nums mt-0.5">
+                  {eveningDone}
+                </div>
+                <div className="mt-1 inline-flex items-center gap-1.5 text-[11px] font-medium">
+                  {eveningTrend.direction === "up" ? (
+                    <span className="text-emerald-600 dark:text-emerald-400">
+                      ↑ {eveningTrend.pct}% vs prior
+                    </span>
+                  ) : eveningTrend.direction === "down" ? (
+                    <span className="text-rose-600 dark:text-rose-400">
+                      ↓ {eveningTrend.pct}% vs prior
+                    </span>
+                  ) : (
+                    <span className="text-slate-500 dark:text-slate-400">
+                      {eveningRate}% submission rate
+                    </span>
+                  )}
+                </div>
               </div>
             </div>
-          </div>
+            <MiniSparkline values={eveningSpark} color="#10b981" id="evening" />
+          </button>
 
-          <div className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/50 p-4 shadow-2xs flex items-center gap-4">
-            <div className="w-10 h-10 rounded-xl bg-purple-50 dark:bg-purple-950/50 border border-purple-200/60 dark:border-purple-800/60 flex items-center justify-center text-purple-600 dark:text-purple-400 shrink-0">
-              <CheckSquare size={18} />
-            </div>
-            <div>
-              <div className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white tabular-nums">
-                {reviewed}
+          {/* 3. Reviewed */}
+          <button
+            type="button"
+            onClick={() => {
+              setOnlyCompletedFilter(false);
+              setFilterStatus((prev) =>
+                prev === TASK_REPORT_STATUS.REVIEWED
+                  ? ""
+                  : TASK_REPORT_STATUS.REVIEWED
+              );
+              setCurrentPage(1);
+            }}
+            className={`text-left cursor-pointer rounded-2xl border bg-white dark:bg-slate-900 p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] hover:shadow-sm hover:-translate-y-0.5 transition-all duration-200 flex items-center justify-between gap-3 ${
+              filterStatus === TASK_REPORT_STATUS.REVIEWED
+                ? "border-[#01728e]/60 ring-2 ring-[#01728e]/20 dark:border-[#01728e]/70"
+                : "border-slate-200/80 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700"
+            }`}
+          >
+            <div className="flex items-start gap-3 min-w-0">
+              <div className="w-10 h-10 rounded-xl bg-purple-50 dark:bg-purple-950/50 border border-purple-200/60 dark:border-purple-800/60 flex items-center justify-center text-purple-600 dark:text-purple-400 shrink-0 mt-0.5">
+                <CheckSquare size={18} />
               </div>
-              <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                {t("reviewed")}
+              <div className="min-w-0">
+                <div className="text-xs font-medium text-slate-500 dark:text-slate-400 truncate">
+                  {t("reviewed")}
+                </div>
+                <div className="text-2xl font-semibold tracking-tight text-slate-900 dark:text-white tabular-nums mt-0.5">
+                  {reviewed}
+                </div>
+                <div className="mt-1 inline-flex items-center gap-1 text-[11px] font-medium">
+                  {reviewedTrend.direction === "up" ? (
+                    <span className="text-emerald-600 dark:text-emerald-400">
+                      ↑ {reviewedTrend.pct}% vs prior
+                    </span>
+                  ) : reviewedTrend.direction === "down" ? (
+                    <span className="text-rose-600 dark:text-rose-400">
+                      ↓ {reviewedTrend.pct}% vs prior
+                    </span>
+                  ) : (
+                    <span className="text-slate-500 dark:text-slate-400">
+                      {reviewedRate}% reviewed
+                    </span>
+                  )}
+                </div>
               </div>
             </div>
-          </div>
+            <MiniSparkline values={reviewedSpark} color="#8b5cf6" id="reviewed" />
+          </button>
 
-          <div className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/50 p-4 shadow-2xs flex items-center gap-4">
-            <div className="w-10 h-10 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200/60 dark:border-amber-800/60 flex items-center justify-center text-amber-600 dark:text-amber-400 shrink-0">
-              <TrendingUp size={18} />
-            </div>
-            <div>
-              <div className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white tabular-nums">
-                {avgCompletion}%
+          {/* 4. Avg Completion */}
+          <button
+            type="button"
+            onClick={() => {
+              setFilterStatus("");
+              setOnlyCompletedFilter((prev) => !prev);
+              setCurrentPage(1);
+            }}
+            className={`text-left cursor-pointer rounded-2xl border bg-white dark:bg-slate-900 p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] hover:shadow-sm hover:-translate-y-0.5 transition-all duration-200 flex items-center justify-between gap-3 ${
+              onlyCompletedFilter
+                ? "border-[#01728e]/60 ring-2 ring-[#01728e]/20 dark:border-[#01728e]/70"
+                : "border-slate-200/80 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700"
+            }`}
+          >
+            <div className="flex items-start gap-3 min-w-0">
+              <div className="w-10 h-10 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200/60 dark:border-amber-800/60 flex items-center justify-center text-amber-600 dark:text-amber-400 shrink-0 mt-0.5">
+                <TrendingUp size={18} />
               </div>
-              <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                {t("avg_completion")}
+              <div className="min-w-0">
+                <div className="flex items-center gap-1 text-xs font-medium text-slate-500 dark:text-slate-400">
+                  <span className="truncate">{t("avg_completion")}</span>
+                  <span
+                    onClick={(e) => e.stopPropagation()}
+                    title={`Formula: Average of completed task % across all ${totalReports} reports on this page (reports with 0 completed tasks count as 0%). Click card to filter reports with completed tasks.`}
+                    className="inline-flex items-center text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 cursor-help shrink-0"
+                  >
+                    <Info size={12} />
+                  </span>
+                </div>
+                <div className="text-2xl font-semibold tracking-tight text-slate-900 dark:text-white tabular-nums mt-0.5">
+                  {avgCompletion}%
+                </div>
+                <div className="mt-1 inline-flex items-center gap-1 text-[11px] font-medium">
+                  {completionTrend.direction === "up" ? (
+                    <span className="text-emerald-600 dark:text-emerald-400">
+                      ↑ {completionTrend.pct}% vs prior
+                    </span>
+                  ) : completionTrend.direction === "down" ? (
+                    <span className="text-rose-600 dark:text-rose-400">
+                      ↓ {completionTrend.pct}% vs prior
+                    </span>
+                  ) : (
+                    <span className="text-slate-400 dark:text-slate-500">
+                      {onlyCompletedFilter ? "Completed only" : "Click to filter"}
+                    </span>
+                  )}
+                </div>
               </div>
             </div>
-          </div>
+            <MiniSparkline values={completionSpark} color="#f59e0b" id="completion" />
+          </button>
         </div>
 
         {/* Filters */}
-        <div className="flex flex-wrap items-center gap-2 mb-5 justify-between">
-           <div className="flex gap-4">
+        <div className="flex flex-wrap items-center gap-3 mb-5 justify-between rounded-xl border border-slate-200/70 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 p-2.5">
+           <div className="flex flex-wrap items-center gap-2.5">
           {/* Employee Search */}
           <div ref={searchRef} className="relative min-w-[240px]">
             <div
-              className={`flex items-center gap-2 px-3 py-2.5 rounded-xl border bg-white dark:bg-gray-800 transition-all
+              className={`flex items-center gap-2 px-3 h-10 rounded-xl border bg-white dark:bg-slate-900 transition-all
               ${
                 showDropdown || userId
                   ? "border-cyan-400 ring-2 ring-cyan-500/20"
-                  : "border-gray-200 dark:border-gray-600"
+                  : "border-slate-200/90 dark:border-slate-700"
               }`}
             >
               <Search className="text-slate-400 w-4 h-4 flex-shrink-0 pointer-events-none" />
@@ -1140,8 +1657,16 @@ const STATUS_OPTIONS = [
               <div className="absolute top-full left-0 right-0 mt-1.5 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-600 rounded-2xl shadow-xl z-50 overflow-hidden">
                 <div className="max-h-48 overflow-y-auto">
                   {loading ? (
-                    <div className="flex items-center justify-center py-6">
-                      <div className="w-5 h-5 border-2 border-cyan-500 border-t-transparent rounded-full animate-spin" />
+                    <div className="p-2.5 space-y-2">
+                      {Array.from({ length: 3 }).map((_, idx) => (
+                        <div key={idx} className="flex items-center gap-3 px-2 py-1.5 animate-pulse">
+                          <div className="w-8 h-8 rounded-xl bg-slate-200/80 dark:bg-slate-700 shrink-0" />
+                          <div className="flex-1 space-y-1.5">
+                            <div className="h-3 w-28 rounded bg-slate-200/80 dark:bg-slate-700" />
+                            <div className="h-2.5 w-20 rounded bg-slate-100 dark:bg-slate-700/60" />
+                          </div>
+                        </div>
+                      ))}
                     </div>
                   ) : (
                     usersData.map((user) => (
@@ -1188,32 +1713,39 @@ const STATUS_OPTIONS = [
 
         <div 
         ref={statusRef}
-         className="relative min-w-[220px]">
+         className="relative min-w-[230px]">
   {/* Trigger */}
   <button
     type="button"
     onClick={() => setStatusDropdown(!statusDropdown)}
-    className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl border bg-white dark:bg-gray-800 transition
+    className={`w-full h-10 flex items-center justify-between gap-2 px-3.5 rounded-xl border bg-white dark:bg-slate-900 transition-all duration-150 cursor-pointer
       ${
         statusDropdown
           ? "border-cyan-400 ring-2 ring-cyan-500/20"
-          : "border-gray-200 dark:border-gray-600"
+          : "border-slate-200/90 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600"
       }`}
   >
-    <span className="text-sm text-gray-700 dark:text-white">
-      {STATUS_OPTIONS.find((s) => s.value === filterStatus)?.label ??
-        t("all_statuses")}
+    <span className="flex items-center gap-2 text-sm text-slate-700 dark:text-slate-100 truncate">
+      <span
+        className={`w-2 h-2 rounded-full shrink-0 ${
+          STATUS_OPTIONS.find((s) => s.value === filterStatus)?.dot ?? "bg-slate-400"
+        }`}
+      />
+      <span className="truncate">
+        {STATUS_OPTIONS.find((s) => s.value === filterStatus)?.label ??
+          stripLeadingEmoji(t("all_statuses"))}
+      </span>
     </span>
 
   <IoChevronDown
-  className={`text-gray-400 transition-transform duration-200 ${
+  className={`text-slate-400 shrink-0 transition-transform duration-200 ${
     statusDropdown ? "rotate-180" : ""
   }`}
 />
   </button>
 
   {statusDropdown && (
-    <div className="absolute h-50  overflow-y-scroll top-full left-0 right-0 mt-1.5 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-600 rounded-2xl shadow-xl z-50 overflow-hidden">
+    <div className="absolute max-h-64 overflow-y-auto top-full left-0 right-0 mt-1.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-700 rounded-xl shadow-lg z-50">
       {STATUS_OPTIONS.map((item) => (
         <button
           key={item.value}
@@ -1223,18 +1755,19 @@ const STATUS_OPTIONS = [
             setCurrentPage(1);
             setStatusDropdown(false);
           }}
-          className={`w-full px-4 py-3 flex items-center justify-between text-left hover:bg-cyan-50 dark:hover:bg-cyan-900/20 transition-colors ${
+          className={`w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-slate-50 dark:hover:bg-slate-800/70 transition-colors cursor-pointer ${
             filterStatus === item.value
-              ? "bg-cyan-50 dark:bg-cyan-900/20"
+              ? "bg-cyan-50/70 dark:bg-cyan-950/30"
               : ""
           }`}
         >
-          <span className="text-sm text-gray-700 dark:text-white">
-            {item.label}
+          <span className="flex items-center gap-2.5 text-[13px] text-slate-700 dark:text-slate-200">
+            <span className={`w-2 h-2 rounded-full shrink-0 ${item.dot}`} />
+            <span>{item.label}</span>
           </span>
 
           {filterStatus === item.value && (
-            <span className="text-cyan-500 font-bold">✓</span>
+            <Check size={14} className="text-[#01728e] dark:text-cyan-400 shrink-0" />
           )}
         </button>
       ))}
@@ -1295,11 +1828,11 @@ const STATUS_OPTIONS = [
       setRoleDropdown(!roleDropdown);
       setRoleSearchInp(""); 
     }}
-    className={`w-full flex items-center justify-between gap-2 px-3 py-[9px] outline-none rounded-xl border bg-white dark:bg-gray-800 transition-all cursor-pointer
+    className={`w-full h-10 flex items-center justify-between gap-2 px-3.5 outline-none rounded-xl border bg-white dark:bg-slate-900 transition-all cursor-pointer
       ${
         roleDropdown || selectedRole
           ? "border-cyan-400 ring-2 ring-cyan-500/20"
-          : "border-gray-200 dark:border-gray-600"
+          : "border-slate-200/90 dark:border-slate-700"
       }`}
   >
     <div className="flex items-center gap-2 flex-1 min-w-0">
@@ -1392,8 +1925,8 @@ const STATUS_OPTIONS = [
         {roleData.filter((role) =>
           role.name.toLowerCase().includes(roleSearchInp.toLowerCase())
         ).length === 0 ? (
-          <div className="flex flex-col items-center justify-center py-6 text-gray-400">
-            <span className="text-2xl mb-1">🔍</span>
+          <div className="flex flex-col items-center justify-center py-6 text-slate-400 gap-1.5">
+            <Search size={18} className="text-slate-300 dark:text-slate-600" />
             <p className="text-xs">No roles found</p>
           </div>
         ) : (
@@ -1523,11 +2056,43 @@ const STATUS_OPTIONS = [
                   ))
                 ) : filteredReports.length === 0 ? (
                   <tr>
-                    <td colSpan={9} className="text-center py-20 text-slate-400 dark:text-slate-500">
-                      <Inbox className="w-10 h-10 mb-2 mx-auto text-slate-300 dark:text-slate-600" />
-                      <p className="text-sm font-semibold text-slate-600 dark:text-slate-300">
-                        {t("no_task_reports_found")}
-                      </p>
+                    <td colSpan={9} className="text-center py-16 px-4">
+                      <div className="mx-auto max-w-sm flex flex-col items-center">
+                        <div className="w-14 h-14 rounded-2xl bg-cyan-50/80 dark:bg-cyan-950/40 border border-cyan-200/70 dark:border-cyan-800/50 flex items-center justify-center text-[#01728e] dark:text-cyan-400 mb-3.5">
+                          <FileBarChart size={26} strokeWidth={1.6} />
+                        </div>
+                        <p className="text-sm font-medium text-slate-800 dark:text-slate-200">
+                          {hasActiveFilter
+                            ? "No reports for this range"
+                            : t("no_task_reports_found")}
+                        </p>
+                        <p className="text-xs text-slate-400 dark:text-slate-500 mt-1 leading-relaxed">
+                          {hasActiveFilter
+                            ? "Try adjusting your date range, status, or employee filter to see matching task reports."
+                            : "Daily morning agendas and evening progress reports submitted by your team will appear here."}
+                        </p>
+                        <div className="mt-4 flex items-center gap-2">
+                          {hasActiveFilter ? (
+                            <button
+                              type="button"
+                              onClick={handleClearAll}
+                              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#01728e] hover:bg-[#015f77] text-white text-xs font-medium transition-colors cursor-pointer"
+                            >
+                              <MdClose className="text-sm" />
+                              Clear Filters
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={fetchReports}
+                              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 text-slate-700 dark:text-slate-200 text-xs font-medium transition-colors cursor-pointer"
+                            >
+                              <RefreshCw size={13} />
+                              {t("refresh")}
+                            </button>
+                          )}
+                        </div>
+                      </div>
                     </td>
                   </tr>
                 ) : (
@@ -1537,6 +2102,15 @@ const STATUS_OPTIONS = [
                       report={r}
                       canDelete={canDelete}
                       handleDelete={handleDelete}
+                      onReviewed={(id, comment) =>
+                        setReports((prev) =>
+                          prev.map((item) =>
+                            item.id === id
+                              ? { ...item, isReviewed: true, managerComment: comment }
+                              : item
+                          )
+                        )
+                      }
                     />
                   ))
                 )}
