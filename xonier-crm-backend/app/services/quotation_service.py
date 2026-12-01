@@ -175,7 +175,7 @@ class QuotationService:
 
                     url = f"{self.setting.CLIENT_URL}/quotation/{token}"
 
-                    await self.emailManager.send_quotation_email(
+                    sent = await self.emailManager.send_quotation_email(
                         to=payload["customerEmail"],
                         quote_id=quote_id,
                         title=payload["title"],
@@ -208,6 +208,12 @@ class QuotationService:
                         company_logo=COMPANY_LOGO_LINK,
                
                     )
+
+                    if sent:
+                        confirmed_at = datetime.now(timezone.utc)
+                        if not await self.repo.update(id=create.id, data={"firstSentAt": confirmed_at}, session=session):
+                            raise AppException(400, "Quotation send could not be recorded")
+                        create.firstSentAt = confirmed_at
 
                     if payload.get("deal"):
                         deal_update = {"inQuotation": True}

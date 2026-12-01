@@ -1308,6 +1308,7 @@ class LeadService:
                     if not lead:
                         raise AppException(404, "Lead not found")
                     
+                    previous_status = lead.status
                     new_status = payload.get("status")
                     if new_status:
                         payload["status"] = await LeadStatusService().resolve(new_status, session=session)
@@ -1388,7 +1389,7 @@ class LeadService:
 
                     await lead.save(session=session)
 
-                    activity = activity_payload(userId=PydanticObjectId(user["_id"]), entityType=ACTIVITY_ENTITY_TYPE.LEAD, entityId=PydanticObjectId(lead.id), action=ACTIVITY_ACTION.UPDATED, title="update lead", metadata={"leadId": lead.lead_id, "leadName": lead.fullName or lead.lead_id})
+                    activity = activity_payload(userId=PydanticObjectId(user["_id"]), entityType=ACTIVITY_ENTITY_TYPE.LEAD, entityId=PydanticObjectId(lead.id), action=ACTIVITY_ACTION.UPDATED, title="update lead", metadata={"leadId": lead.lead_id, "leadName": lead.fullName or lead.lead_id, **({"status": lead.status} if lead.status != previous_status else {})})
 
                     is_activity = await self.activityRepo.create(data=activity, session=session)
 

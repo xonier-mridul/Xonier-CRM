@@ -136,6 +136,7 @@ class SendMessage(BaseModel):
     text: str = Field(default="", max_length=4096)
     requestId: str = Field(pattern=r"^[a-f0-9-]{36}$")
     media: Optional[MediaPayload] = None
+    replyToMessageId: Optional[str] = Field(default=None, min_length=1, max_length=160)
 
     @model_validator(mode="after")
     def require_text_or_media(self):
@@ -153,6 +154,19 @@ class EditMessage(BaseModel):
 @router.post("/messages")
 async def send(request: Request, command: SendMessage):
     return await bridge(request, "POST", "/messages", body=command.model_dump(exclude_none=True))
+
+
+class MessageAction(BaseModel):
+    jid: str = Field(min_length=3, max_length=160)
+    messageId: str = Field(min_length=1, max_length=160)
+    action: Literal["react", "forward", "hide", "revoke"]
+    emoji: Optional[str] = Field(default=None, max_length=32)
+    destination: Optional[str] = Field(default=None, max_length=160)
+
+
+@router.post("/messages/actions")
+async def message_action(request: Request, command: MessageAction):
+    return await bridge(request, "POST", "/messages/actions", body=command.model_dump(exclude_none=True))
 
 
 @router.patch("/messages")

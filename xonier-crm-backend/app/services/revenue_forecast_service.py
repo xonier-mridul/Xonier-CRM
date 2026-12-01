@@ -27,6 +27,17 @@ def month_key(value: datetime) -> str:
     return value.astimezone(timezone.utc).strftime("%Y-%m")
 
 
+def forecast_probability(deal, stage_probabilities):
+    for field in ("forecastProbability", "dealProbability"):
+        if deal.get(field) is not None:
+            return deal[field]
+    return stage_probabilities.get(stage_key(deal.get("dealStage")))
+
+
+def weighted_value(amount, probability):
+    return round(amount * max(0, min(100, int(probability))) / 100)
+
+
 def summarize(deals, owners, first_month, last_month, stage_probabilities=None):
     by_month_owner = defaultdict(lambda: {"dealCount": 0, "amount": 0, "weightedAmount": 0, "missingProbabilityCount": 0})
     undated = {"dealCount": 0, "amount": 0}
@@ -45,15 +56,11 @@ def summarize(deals, owners, first_month, last_month, stage_probabilities=None):
         row = by_month_owner[(month, owner_key)]
         row["dealCount"] += 1
         row["amount"] += amount
-        probability = deal.get("forecastProbability")
-        if probability is None:
-            probability = deal.get("dealProbability")
-        if probability is None and stage_probabilities:
-            probability = stage_probabilities.get(stage_key(deal.get("dealStage")))
+        probability = forecast_probability(deal, stage_probabilities or {})
         if probability is None:
             row["missingProbabilityCount"] += 1
         else:
-            row["weightedAmount"] += round(amount * max(0, min(100, int(probability))) / 100)
+            row["weightedAmount"] += weighted_value(amount, probability)
     rows = [{"month": month, "ownerId": owner_id,
              "ownerName": owners.get(owner_id, "Unassigned" if owner_id == "unassigned" else "Unknown owner"),
              **values} for (month, owner_id), values in sorted(by_month_owner.items())]

@@ -59,6 +59,7 @@ import {
 import { useTranslation } from "react-i18next";
 import { useRouter } from "next/navigation";
 import { formatDate } from "@/src/lib/formatDate";
+import DealAttentionCard from "@/src/components/pages/dashboard/DealAttentionCard";
 import NextActionsCard from "@/src/components/pages/dashboard/NextActionsCard";
 
 // ── Types ──────────────────────────────────────────────────────────────────────
@@ -733,6 +734,7 @@ function Card({
   children,
   className = "",
   action,
+  contentAlignment = "between",
 }: {
   title: string;
   sub?: string;
@@ -740,10 +742,11 @@ function Card({
   children: React.ReactNode;
   className?: string;
   action?: React.ReactNode;
+  contentAlignment?: "start" | "between";
 }) {
   return (
     <div
-      className={`bg-white dark:bg-slate-900/95 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-5 shadow-[0_1px_3px_rgba(15,23,42,0.03)] hover:border-slate-300/90 dark:hover:border-slate-700 hover:shadow-[0_8px_24px_rgba(15,23,42,0.05)] dark:hover:shadow-black/25 transition-all duration-200 flex flex-col justify-between ${className}`}
+      className={`bg-white dark:bg-slate-900/95 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-5 shadow-[0_1px_3px_rgba(15,23,42,0.03)] hover:border-slate-300/90 dark:hover:border-slate-700 hover:shadow-[0_8px_24px_rgba(15,23,42,0.05)] dark:hover:shadow-black/25 transition-all duration-200 flex flex-col ${contentAlignment === "start" ? "justify-start" : "justify-between"} ${className}`}
     >
       {(title || Icon) && (
         <div className="flex items-center justify-between gap-3 pb-3.5 mb-4 border-b border-slate-100 dark:border-slate-800/80 relative z-10">
@@ -815,166 +818,97 @@ function FilterBar({
 
 // ── Shared Cards ───────────────────────────────────────────────────────────────
 
-function LeadsCard({ leads }: { leads: LeadStats }) {
-  const { t } = useTranslation();
-  const wonPct = leads.total > 0 ? (leads.won / leads.total) * 100 : 0;
+function hasSnapshotValue(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value);
+}
+
+function snapshotCount(value: unknown): string {
+  return hasSnapshotValue(value) ? value.toLocaleString() : "—";
+}
+
+function SnapshotRow({ label, value, total, color, href }: {
+  label: string; value?: number | null; total?: number; color: string; href?: string;
+}) {
+  const router = useRouter();
+  const percentage = hasSnapshotValue(value) && hasSnapshotValue(total)
+    ? total > 0 ? Math.max(0, Math.min(100, value / total * 100)) : 0
+    : null;
+  const Element = href ? "button" : "div";
   return (
-    <Card
-      title={t("lead_pipeline")}
-      sub={t("status_and_conversion")}
-      icon={Target}
-    >
-      <div className="flex items-center gap-5 mb-5">
-        <div className="relative flex-shrink-0">
-          <Ring pct={wonPct} color="#10b981" size={76} strokeWidth={6} />
-          <div className="absolute inset-0 flex flex-col items-center justify-center">
-            <span className="text-sm font-bold text-slate-900 dark:text-white tabular-nums">
-              {wonPct.toFixed(0)}%
-            </span>
-            <span className="text-[10px] text-slate-400 font-medium">{t("won_2")}</span>
-          </div>
-        </div>
-        <div className="flex-1 flex flex-col gap-2">
-          <MetricRow
-            label={t("won")}
-            value={leads.won}
-            total={leads.total}
-            color="#10b981"
-          />
-          <MetricRow
-            label={t("active")}
-            value={leads.active}
-            total={leads.total}
-            color="#6366f1"
-          />
-          {leads.lost !== undefined && (
-            <MetricRow
-              label={t("lost")}
-              value={leads.lost}
-              total={leads.total}
-              color="#ef4444"
-            />
-          )}
-          {leads.inDeal > 0 && (
-            <MetricRow
-              label={t("converted_to_deal", { defaultValue: "Converted to Deal" })}
-              value={leads.inDeal}
-              total={leads.total}
-              color="#f59e0b"
-            />
-          )}
-        </div>
+    <Element type={href ? "button" : undefined} onClick={href ? () => router.push(href) : undefined}
+      className="group w-full rounded-xl border border-transparent px-2 py-2 text-left transition-colors hover:border-slate-200 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-cyan-600 dark:hover:border-slate-700 dark:hover:bg-slate-800">
+      <span className="flex items-center gap-2 text-xs">
+        <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ backgroundColor: color }} />
+        <span className="min-w-0 flex-1 text-slate-600 dark:text-slate-300">{label}</span>
+        <span className="font-semibold tabular-nums text-slate-900 dark:text-white">{snapshotCount(value)}</span>
+        {total !== undefined && <span className="w-10 text-right text-[10px] tabular-nums text-slate-400">{percentage === null ? "—" : `${percentage.toFixed(0)}%`}</span>}
+        {href && <ChevronRight size={13} className="text-slate-300 group-hover:text-cyan-600" />}
+      </span>
+      {total !== undefined && <span className="mt-2 block h-1 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+        <span className="block h-full rounded-full" style={{ backgroundColor: color, width: `${percentage ?? 0}%` }} />
+      </span>}
+    </Element>
+  );
+}
+
+function SnapshotLink({ href, children }: { href: string; children: React.ReactNode }) {
+  const router = useRouter();
+  return <button type="button" onClick={() => router.push(href)} className="inline-flex items-center gap-1 text-[11px] font-semibold text-cyan-800 hover:text-cyan-600 dark:text-cyan-300">{children}<ArrowUpRight size={13} /></button>;
+}
+
+function LeadsCard({ leads }: { leads: LeadStats }) {
+  const [view, setView] = useState<"workload" | "outcomes">("workload");
+  return (
+    <Card title="Lead Pipeline" sub="See where your leads stand" icon={Target} contentAlignment="start">
+      <div className="mb-3 flex items-end justify-between gap-2">
+        <div><p className="text-[10px] font-medium uppercase tracking-wider text-slate-500">Open leads</p>
+          <p className="mt-1 text-3xl font-bold tabular-nums text-slate-900 dark:text-white">{snapshotCount(leads.active)}</p></div>
+        <span className="pb-1 text-[11px] text-slate-500">{snapshotCount(leads.total)} in CRM</span>
       </div>
-      <div className="grid grid-cols-3 gap-2 pt-3.5 border-t border-slate-100 dark:border-slate-800/80">
-        {[
-          {
-            label: t("total"),
-            value: leads.total,
-            color: "#6366f1",
-          },
-          {
-            label: t("converted_to_deal", { defaultValue: "Converted to Deal" }),
-            value: leads.inDeal,
-            color: "#8b5cf6",
-          },
-          {
-            label: t("this_period"),
-            value: leads.inRange,
-            color: "#0284c7",
-          },
-        ].map((i) => (
-          <div
-            key={i.label}
-            className="text-center rounded-xl p-2.5 bg-slate-50/70 dark:bg-slate-800/40 border border-slate-200/60 dark:border-slate-800/70 transition-colors hover:bg-slate-100/70 dark:hover:bg-slate-800/70"
-          >
-            <p className="text-base font-bold text-slate-900 dark:text-white tabular-nums">
-              <AnimNum value={i.value} />
-            </p>
-            <p className="text-[10px] font-medium text-slate-500 dark:text-slate-400 mt-0.5 uppercase tracking-wider flex items-center justify-center gap-1">
-              <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: i.color }} />
-              {i.label}
-            </p>
-          </div>
-        ))}
+      <div className="mb-2 flex gap-1 rounded-lg bg-slate-100 p-0.5 dark:bg-slate-800">
+        {(["workload", "outcomes"] as const).map(value => <button key={value} type="button" aria-pressed={view === value} onClick={() => setView(value)} className={`flex-1 rounded-md px-2 py-1 text-[10px] font-semibold ${view === value ? "bg-white text-slate-900 shadow-xs dark:bg-slate-700 dark:text-white" : "text-slate-500"}`}>{value === "workload" ? "Open leads" : "Lead results"}</button>)}
       </div>
+      <div className="min-h-[139px]">
+        {view === "workload" ? <>
+          {leads.unassigned !== undefined && <SnapshotRow label="Needs an owner" value={leads.unassigned} total={leads.total} color="#d97706" />}
+          <SnapshotRow label="Added this period" value={leads.inRange ?? leads.thisMonth} color="#6366f1" href="/leads" />
+        </> : <>
+          <SnapshotRow label="Won" value={leads.won} total={leads.total} color="#10b981" href="/leads?tab=won" />
+          {leads.lost !== undefined && <SnapshotRow label="Lost" value={leads.lost} total={leads.total} color="#ef4444" href="/leads?tab=lost" />}
+          <SnapshotRow label="Turned into deals" value={leads.inDeal} total={leads.total} color="#8b5cf6" href="/deals" />
+        </>}
+      </div>
+      <div className="mt-3 border-t border-slate-100 pt-3 dark:border-slate-800"><SnapshotLink href="/leads">View all leads</SnapshotLink></div>
     </Card>
   );
 }
 
-function DealsCard({ deals }: { deals: DealStats }) {
+function DealsCard({ deals, pipeline = [] }: { deals: DealStats; pipeline?: PipelineStage[] }) {
   const { t } = useTranslation();
-  const closedPct = deals.total > 0 ? (deals.closed / deals.total) * 100 : 0;
-  const periodRevenue = deals.periodRevenue ?? deals.rangeRevenue ?? 0;
+  const [view, setView] = useState<"won" | "open">("won");
+  const won = deals.won ?? deals.closed ?? 0;
+  const openPipelineValue = pipeline
+    .filter(stage => stage.pipeline !== "won" && stage.pipeline !== "lost")
+    .reduce((total, stage) => total + (hasSnapshotValue(stage.totalAmount) ? stage.totalAmount : 0), 0);
+  const selectedPeriodRevenue = deals.periodRevenue ?? deals.rangeRevenue ?? 0;
   return (
-    <Card
-      title={t("deal_revenue")}
-      sub={t("financial_performance")}
-      icon={DollarSign}
-    >
-      <div className="mb-5">
-        <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1">
-          {t("total_revenue")}
-        </p>
-        <p className="text-[26px] sm:text-[30px] font-bold tracking-tight text-slate-900 dark:text-white tabular-nums">
-          {fmtMoney(deals.totalRevenue ?? 0)}
-        </p>
-        <div className="flex items-center gap-2 mt-1.5 text-xs text-slate-500 dark:text-slate-400">
-          <span>{t("period")}:</span>
-          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-400 border border-emerald-200/60 dark:border-emerald-800/60 tabular-nums">
-            {fmtMoney(periodRevenue)}
-          </span>
-        </div>
+    <Card title={t("deal_revenue")} sub="Won revenue and open deals" icon={DollarSign} contentAlignment="start">
+      <div className="mb-2 min-h-[72px]">
+        <p className="text-[10px] uppercase tracking-wider text-slate-500">{view === "won" ? "Revenue won in this period" : "Value of open deals"}</p>
+        <p className="mt-1 break-words text-[28px] font-bold tracking-tight text-slate-900 dark:text-white">{fmtMoney(view === "won" ? selectedPeriodRevenue : openPipelineValue)}</p>
+        <p className="mt-1 min-h-7 text-[10px] text-slate-400">{view === "won" ? "Follows the dashboard date filter" : "Total value across deals still in progress"}</p>
       </div>
-      <div className="grid grid-cols-4 rounded-xl overflow-hidden bg-slate-50/70 dark:bg-slate-800/40 border border-slate-200/60 dark:border-slate-800/70 divide-x divide-slate-200/60 dark:divide-slate-800 mb-4">
-        {[
-          {
-            label: t("total"),
-            value: deals.total,
-            color: "#8b5cf6",
-          },
-          {
-            label: t("won"),
-            value: deals.won ?? deals.closed ?? 0,
-            color: "#10b981",
-          },
-          {
-            label: t("lost"),
-            value: deals.lost ?? 0,
-            color: "#ef4444",
-          },
-          {
-            label: t("proposal"),
-            value: deals.proposal ?? 0,
-            color: "#f59e0b",
-          },
-        ].map((i) => (
-          <div
-            key={i.label}
-            className="flex flex-col justify-center items-center py-2.5 px-2 text-center transition-colors hover:bg-slate-100/70 dark:hover:bg-slate-800/70"
-          >
-            <p className="text-sm md:text-base font-bold text-slate-900 dark:text-white tabular-nums">
-              <AnimNum value={i.value} />
-            </p>
-            <p className="text-[10px] font-medium text-slate-500 dark:text-slate-400 mt-0.5 uppercase tracking-wider flex items-center gap-1">
-              <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: i.color }} />
-              {i.label}
-            </p>
-          </div>
-        ))}
+      <div className="mb-3 flex rounded-lg bg-slate-100 p-0.5 dark:bg-slate-800">
+        {(["won", "open"] as const).map(value => <button key={value} type="button" aria-pressed={view === value} onClick={() => setView(value)} className={`flex-1 rounded-md px-2 py-1 text-[10px] font-semibold ${view === value ? "bg-white text-slate-900 shadow-xs dark:bg-slate-700 dark:text-white" : "text-slate-500"}`}>{value === "won" ? "Won revenue" : "Open pipeline"}</button>)}
       </div>
-      <div className="pt-3.5 border-t border-slate-100 dark:border-slate-800/80">
-        <div className="flex justify-between items-center text-xs mb-2">
-          <span className="text-slate-500 dark:text-slate-400 font-medium">{t("close_rate")}</span>
-          <span className="font-semibold text-slate-900 dark:text-white tabular-nums">
-            {closedPct.toFixed(1)}%
-          </span>
-        </div>
-        <div className="h-1.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
-          <div
-            className="h-full rounded-full bg-emerald-500 transition-all duration-1000"
-            style={{ width: `${Math.min(closedPct, 100)}%` }}
-          />
-        </div>
+      <div>
+        <SnapshotRow label="Won deals" value={won} total={deals.total} color="#10b981" href="/deals?tab=won" />
+        {deals.lost !== undefined && <SnapshotRow label="Lost deals" value={deals.lost} total={deals.total} color="#ef4444" href="/deals?tab=lost" />}
+        <SnapshotRow label="Open deals" value={deals.active} total={deals.total} color="#0891b2" href="/deals" />
+      </div>
+      <div className="mt-3 flex items-center justify-between gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
+        <span className="text-[10px] text-slate-400">{snapshotCount(deals.total)} deals · all time</span>
+        <SnapshotLink href="/deals">Open deals</SnapshotLink>
       </div>
     </Card>
   );
@@ -1084,101 +1018,6 @@ function PipelineChart({ pipeline }: { pipeline: PipelineStage[] }) {
   );
 }
 
-function MonthlyTrendChart({
-  leads,
-  deals,
-}: {
-  leads?: MonthlyTrend[];
-  deals?: MonthlyTrend[];
-}) {
-  const { t } = useTranslation();
-  const allMonths = Array.from(
-    new Set([...(leads ?? []), ...(deals ?? [])].map((d) => d.month)),
-  );
-  const merged = allMonths.map((month) => ({
-    month,
-    leads: leads?.find((l) => l.month === month)?.count ?? 0,
-    deals: deals?.find((d) => d.month === month)?.count ?? 0,
-  }));
-  const hasData = merged.some((m) => m.leads > 0 || m.deals > 0);
-  return (
-    <Card
-      title={t("monthly_growth")}
-      sub={t("leads_vs_deals_per_month")}
-      icon={BarChart3}
-    >
-      {hasData ? (
-        <ResponsiveContainer width="100%" height={210}>
-          <AreaChart
-            data={merged}
-            margin={{ top: 8, right: 8, bottom: 0, left: 0 }}
-          >
-            <defs>
-              <linearGradient id="gL" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="5%" stopColor="#6366f1" stopOpacity={0.18} />
-                <stop offset="95%" stopColor="#6366f1" stopOpacity={0} />
-              </linearGradient>
-              <linearGradient id="gD" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="5%" stopColor="#10b981" stopOpacity={0.18} />
-                <stop offset="95%" stopColor="#10b981" stopOpacity={0} />
-              </linearGradient>
-            </defs>
-            <CartesianGrid
-              strokeDasharray="3 3"
-              stroke="#e2e8f0"
-              strokeOpacity={0.5}
-              vertical={false}
-            />
-            <XAxis
-              dataKey="month"
-              tick={{ fontSize: 11, fill: "#94a3b8" }}
-              axisLine={false}
-              tickLine={false}
-            />
-            <YAxis
-              tick={{ fontSize: 11, fill: "#94a3b8" }}
-              axisLine={false}
-              tickLine={false}
-              width={26}
-            />
-            <Tooltip content={<Tooltip_ />} />
-            <Legend
-              wrapperStyle={{
-                fontSize: "12px",
-                paddingTop: "10px",
-                color: "#64748b",
-              }}
-            />
-            <Area
-              type="monotone"
-              dataKey="leads"
-              name={t("leads")}
-              stroke="#6366f1"
-              strokeWidth={2}
-              fill="url(#gL)"
-              dot={false}
-              activeDot={{ r: 4, fill: "#6366f1", strokeWidth: 0 }}
-            />
-            <Area
-              type="monotone"
-              dataKey="deals"
-              name={t("deals")}
-              stroke="#10b981"
-              strokeWidth={2}
-              fill="url(#gD)"
-              dot={false}
-              activeDot={{ r: 4, fill: "#10b981", strokeWidth: 0 }}
-            />
-          </AreaChart>
-        </ResponsiveContainer>
-      ) : (
-        <div className="h-48 flex items-center justify-center">
-          <EmptyState icon={BarChart3} message={t("no_deal_data_yet")} />
-        </div>
-      )}
-    </Card>
-  );
-}
 
 function RecentActivitiesCard({
   activities,
@@ -2023,136 +1862,58 @@ function BreakdownsSection({ breakdowns }: { breakdowns: BreakdownStats }) {
 
 // ── Company Admin Cards ────────────────────────────────────────────────────────
 
-function UsersCard({ users }: { users: UserStats }) {
-  const { t } = useTranslation();
+function UsersCard({ users, performers = [] }: { users: UserStats; performers?: TopPerformer[] }) {
+  const router = useRouter();
+  const activePercent = hasSnapshotValue(users.active) && users.total > 0 ? users.active / users.total * 100 : 0;
   return (
-    <Card title={t("team_overview")} sub={t("user_distribution")} icon={Users}>
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-5">
-        {[
-          {
-            label: t("total"),
-            value: users.total,
-            color: "#6366f1",
-          },
-          {
-            label: t("active"),
-            value: users.active,
-            color: "#10b981",
-          },
-          {
-            label: t("inactive"),
-            value: users.inactive,
-            color: "#f59e0b",
-          },
-          {
-            label: t("not_verified"),
-            value: users.notVerified ?? 0,
-            color: "#ef4444",
-          },
-        ].map((i) => (
-          <div
-            key={i.label}
-            className="rounded-xl p-2.5 bg-slate-50/80 dark:bg-slate-800/40 border border-slate-200/70 dark:border-slate-800/70 text-center transition-colors hover:bg-slate-100/80 dark:hover:bg-slate-800/70 flex flex-col justify-center items-center min-w-0"
-          >
-            <p className="text-base md:text-lg font-bold text-slate-900 dark:text-white tabular-nums">
-              <AnimNum value={i.value} />
-            </p>
-            <p className="text-[9.5px] font-semibold text-slate-500 dark:text-slate-400 mt-0.5 uppercase tracking-wide flex items-center justify-center gap-1 leading-tight max-w-full truncate">
-              <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: i.color }} />
-              <span className="truncate">{i.label}</span>
-            </p>
-          </div>
-        ))}
+    <Card title="Team Members" sub="People with access to your CRM" icon={Users} contentAlignment="start">
+      <div className="mb-4 flex items-center gap-4">
+        <div className="relative shrink-0">
+          <Ring pct={activePercent} color="#0891b2" size={76} strokeWidth={6} />
+          <div className="absolute inset-0 flex flex-col items-center justify-center"><span className="text-base font-bold text-slate-900 dark:text-white">{snapshotCount(users.active)}</span><span className="text-[9px] text-slate-400">active</span></div>
+        </div>
+        <div className="min-w-0">
+          <p className="text-sm font-semibold text-slate-900 dark:text-white">{snapshotCount(users.active)} of {snapshotCount(users.total)} members active</p>
+          <p className="mt-1 text-[11px] text-slate-500">{snapshotCount(users.thisMonth ?? 0)} joined this period</p>
+        </div>
       </div>
-      <div className="flex flex-col gap-2">
-        <MetricRow
-          label={t("active")}
-          value={users.active}
-          total={users.total}
-          color="#10b981"
-        />
-        <MetricRow
-          label={t("inactive")}
-          value={users.inactive}
-          total={users.total}
-          color="#f59e0b"
-        />
-        <MetricRow
-          label={t("suspended")}
-          value={users.suspended ?? 0}
-          total={users.total}
-          color="#ef4444"
-        />
+      <div>
+        <SnapshotRow label="Inactive members" value={users.inactive} total={users.total} color="#d97706" href="/users" />
+        {users.suspended !== undefined && <SnapshotRow label="Suspended members" value={users.suspended} total={users.total} color="#ef4444" href="/users" />}
       </div>
-      <div className="mt-4 pt-3.5 border-t border-slate-100 dark:border-slate-800/80 flex justify-between items-center text-xs">
-        <span className="text-slate-500 dark:text-slate-400 font-medium">{t("this_month_2")}</span>
-        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-indigo-50 text-indigo-700 dark:bg-indigo-950/40 dark:text-indigo-400 border border-indigo-200/60 dark:border-indigo-800/60 tabular-nums">
-          +{users.thisMonth ?? 0} {t("new")}
-        </span>
+      {performers.length > 0 && <div className="mt-3 border-t border-slate-100 pt-2 dark:border-slate-800">
+        <p className="mb-1 px-2 text-[10px] font-semibold uppercase tracking-wide text-slate-400">Most leads won · all time</p>
+        {performers.slice(0, 2).map((member, index) => <button key={member.userId} type="button" onClick={() => router.push(`/leads?userid=${encodeURIComponent(member.userId)}`)} className="group flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-slate-50 dark:hover:bg-slate-800">
+          <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-cyan-50 text-[10px] font-bold text-cyan-800 dark:bg-cyan-950/50 dark:text-cyan-300">{index + 1}</span>
+          <span className="min-w-0 flex-1 truncate text-[11px] font-medium text-slate-700 group-hover:text-cyan-800 dark:text-slate-200">{member.firstName} {member.lastName}</span>
+          <span className="text-[10px] tabular-nums text-slate-500">{snapshotCount(member.wonLeads)} won</span>
+        </button>)}
+      </div>}
+      <div className="mt-3 flex justify-between gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
+        <span className="text-[10px] text-slate-400">Team access · all time</span>
+        <SnapshotLink href="/users">View team members</SnapshotLink>
       </div>
     </Card>
   );
 }
 
 function ConversionCard({ conv }: { conv: ConversionRate }) {
-  const { t } = useTranslation();
+  const decided = hasSnapshotValue(conv.won) && hasSnapshotValue(conv.lost) ? conv.won + conv.lost : undefined;
+  const open = hasSnapshotValue(conv.total) && decided !== undefined ? Math.max(0, conv.total - decided) : undefined;
+  const denominator = conv.total;
+  const rate = hasSnapshotValue(denominator) && denominator > 0 && hasSnapshotValue(conv.won) ? conv.won / denominator * 100 : null;
   return (
-    <Card
-      title={t("conversion_funnel")}
-      sub={t("lead_to_won_rate")}
-      icon={TrendingUp}
-    >
-      <div className="flex items-center justify-center mb-5">
-        <div className="relative">
-          <Ring pct={conv.conversionRate} color="#6366f1" size={105} strokeWidth={8} />
-          <div className="absolute inset-0 flex flex-col items-center justify-center">
-            <span className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white tabular-nums">
-              {conv.conversionRate.toFixed(1)}%
-            </span>
-            <span className="text-[10px] font-medium text-slate-400 uppercase tracking-wider mt-0.5">
-              {t("conversion")}
-            </span>
-          </div>
+    <Card title="Lead Conversion" sub="See how leads finish" icon={TrendingUp} contentAlignment="start">
+      <div className="mb-3 flex items-center justify-center py-2">
+        <div className="relative"><Ring pct={rate ?? 0} color="#6366f1" size={100} strokeWidth={7} />
+          <div className="absolute inset-0 flex flex-col items-center justify-center"><span className="text-xl font-bold text-slate-900 dark:text-white">{rate === null ? "—" : `${rate.toFixed(1)}%`}</span><span className="text-[9px] text-slate-400">won leads</span></div>
         </div>
       </div>
-      <div className="grid grid-cols-3 gap-2">
-        {[
-          {
-            label: t("total"),
-            value: conv.total,
-            color: "#6366f1",
-            icon: Target,
-          },
-          {
-            label: t("won"),
-            value: conv.won,
-            color: "#10b981",
-            icon: CheckCircle2,
-          },
-          {
-            label: t("lost"),
-            value: conv.lost,
-            color: "#ef4444",
-            icon: XCircle,
-          },
-        ].map((i) => (
-          <div
-            key={i.label}
-            className="flex flex-col items-center gap-1 p-2.5 rounded-xl bg-slate-50/70 dark:bg-slate-800/40 border border-slate-200/60 dark:border-slate-800/70 transition-colors hover:bg-slate-100/70 dark:hover:bg-slate-800/70 text-center"
-          >
-            <div
-              className="w-7 h-7 rounded-lg flex items-center justify-center mb-0.5"
-              style={{ backgroundColor: `${i.color}14`, color: i.color }}
-            >
-              <i.icon className="w-3.5 h-3.5" />
-            </div>
-            <span className="text-base font-bold text-slate-900 dark:text-white tabular-nums">
-              <AnimNum value={i.value} />
-            </span>
-            <span className="text-[10px] font-medium text-slate-500 dark:text-slate-400 uppercase tracking-wider">{i.label}</span>
-          </div>
-        ))}
-      </div>
+      <p className="mb-2 text-center text-[10px] text-slate-500">{snapshotCount(conv.won)} won out of {snapshotCount(conv.total)} leads</p>
+      <SnapshotRow label="Won" value={conv.won} total={conv.total} color="#10b981" href="/leads?tab=won" />
+      <SnapshotRow label="Lost" value={conv.lost} total={conv.total} color="#ef4444" href="/leads?tab=lost" />
+      <SnapshotRow label="Still open" value={open} total={conv.total} color="#0891b2" href="/leads" />
+      <div className="mt-3 border-t border-slate-100 pt-3 dark:border-slate-800"><SnapshotLink href="/leads">View lead results</SnapshotLink></div>
     </Card>
   );
 }
@@ -3037,20 +2798,15 @@ function CompanyAdminLayout({ d }: { d: DashboardData }) {
           />
         )}
       </StatStrip>
-      <div className={`grid grid-cols-1 md:grid-cols-2 ${d.conversionRate ? "lg:grid-cols-4" : "lg:grid-cols-3"} gap-4`}>
-        <UsersCard users={d.users!} />
-        {d.leads && <LeadsCard leads={d.leads} />}
-        {d.deals && <DealsCard deals={d.deals} />}
-        {d.conversionRate && <ConversionCard conv={d.conversionRate} />}
-      </div>
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <NextActionsCard />
-        {d.monthlyLeadTrend && d.monthlyDealTrend && (
-          <MonthlyTrendChart
-            leads={d.monthlyLeadTrend}
-            deals={d.monthlyDealTrend}
-          />
-        )}
+        <DealAttentionCard />
+      </div>
+      <div className={`grid grid-cols-1 md:grid-cols-2 ${d.conversionRate ? "lg:grid-cols-4" : "lg:grid-cols-3"} gap-4`}>
+        <UsersCard users={d.users!} performers={d.topPerformers} />
+        {d.leads && <LeadsCard leads={d.leads} />}
+        {d.deals && <DealsCard deals={d.deals} pipeline={d.dealPipelineBreakdown} />}
+        {d.conversionRate && <ConversionCard conv={d.conversionRate} />}
       </div>
       {d.dealPipelineBreakdown && (
         <div className="grid grid-cols-3 gap-4">
@@ -3289,12 +3045,7 @@ function ManagerLayout({ d }: { d: DashboardData }) {
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <NextActionsCard />
-        {(d.monthlyLeadTrend || d.monthlyDealTrend) && (
-          <MonthlyTrendChart
-            leads={d.monthlyLeadTrend}
-            deals={d.monthlyDealTrend}
-          />
-        )}
+        <DealAttentionCard />
       </div>
 
       <div className="grid grid-cols-3 gap-4">
@@ -3477,12 +3228,7 @@ function UserLayout({ d }: { d: DashboardData }) {
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <NextActionsCard />
-        {(d.monthlyLeadTrend || d.monthlyDealTrend) && (
-          <MonthlyTrendChart
-            leads={d.monthlyLeadTrend}
-            deals={d.monthlyDealTrend}
-          />
-        )}
+        <DealAttentionCard />
       </div>
 
       <div className="grid grid-cols-3 gap-4">

@@ -31,8 +31,27 @@ from app.services.commercial_relationship_service import (
     serialize_organization,
     serialize_person,
 )
+from app.db.models.company_model import CompanyModel
 from app.db.models.organization_model import OrganizationModel
 from app.db.models.person_model import PersonModel
+
+
+async def closure_snapshot(deal, company_id, session):
+    owner = deal.get("assignedTo") or deal.get("createdBy")
+    if isinstance(owner, dict):
+        owner = owner.get("id") or owner.get("$id")
+    elif isinstance(owner, DBRef):
+        owner = owner.id
+    company = await CompanyModel.get_pymongo_collection().find_one(
+        {"_id": PydanticObjectId(company_id)}, {"currency": 1}, session=session,
+    ) if company_id else None
+    return {
+        "ownerId": str(owner) if owner else None,
+        "organizationId": str(deal["organizationId"]) if deal.get("organizationId") else None,
+        "personId": str(deal["personId"]) if deal.get("personId") else None,
+        "amount": deal.get("amount"),
+        "currency": (company or {}).get("currency") or None,
+    }
 
 
 class DealService:
@@ -151,6 +170,19 @@ class DealService:
 
                 if not is_activity:
                     raise AppException(400, "Activity not created")
+
+                created_stage = stage_key(deal.dealStage)
+                if created_stage in {"won", "lost"}:
+                    snapshot = await closure_snapshot(new_payload, deal.companyId, session)
+                    outcome = ACTIVITY_ACTION.CLOSED_WON if created_stage == "won" else ACTIVITY_ACTION.CLOSED_LOST
+                    reason = deal.closedWonReason if created_stage == "won" else deal.closedLostReason
+                    history = activity_payload(
+                        userId=PydanticObjectId(createdBy), entityType=ACTIVITY_ENTITY_TYPE.DEAL,
+                        entityId=deal.id, action=outcome, title=f"deal closed {created_stage}",
+                        metadata={**snapshot, "dealId": deal.deal_id, "dealStage": created_stage, "reason": reason},
+                    )
+                    if not await self.activityRepo.create(data={**history, "companyId": deal.companyId}, session=session):
+                        raise AppException(400, "Deal closure could not be recorded")
 
                 await FastAPICache.get_backend().clear(namespace=DEAL_CACHE_NAMESPACE)
                 await FastAPICache.get_backend().clear(namespace=DEAL_CACHE_NAMESPACE_BY_ID)
@@ -506,7 +538,11 @@ class DealService:
                     if not update:
                         raise AppException(400, "Deal data not updated")
                     
-                    if is_won_stage and previous_stage != stage:
+                    stage_changed = stage_key(previous_stage) != stage_key(stage)
+                    outcome_snapshot = {}
+                    if (is_won_stage or is_lost_stage) and stage_changed:
+                        outcome_snapshot = await closure_snapshot({**deal, **new_payload}, deal.get("companyId"), session)
+                    if is_won_stage and stage_changed:
                         activity = activity_payload(
                             userId=PydanticObjectId(user["_id"]),
                             entityType=ACTIVITY_ENTITY_TYPE.DEAL,
@@ -519,9 +555,10 @@ class DealService:
                                 "leadName": deal["dealName"],
                                 "dealStage": stage,
                                 "reason": resolved_reason,
+                                **outcome_snapshot,
                             },
                         )
-                    elif is_lost_stage and previous_stage != stage:
+                    elif is_lost_stage and stage_changed:
                         activity = activity_payload(
                             userId=PydanticObjectId(user["_id"]),
                             entityType=ACTIVITY_ENTITY_TYPE.DEAL,
@@ -534,6 +571,7 @@ class DealService:
                                 "leadName": deal["dealName"],
                                 "dealStage": stage,
                                 "reason": resolved_reason,
+                                **outcome_snapshot,
                             },
                         )
                     elif previous_stage != stage:
@@ -561,7 +599,7 @@ class DealService:
                             metadata={"dealId": deal["deal_id"], "leadName": deal["dealName"]},
                         )
 
-                    is_activity = await self.activityRepo.create(data=activity, session=session)
+                    is_activity = await self.activityRepo.create(data={**activity, "companyId": deal.get("companyId")}, session=session)
 
                     if not is_activity:
                         raise AppException(400, "Activity not created")

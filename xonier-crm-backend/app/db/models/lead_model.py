@@ -89,6 +89,7 @@ class LeadsModel(BaseDocument):
         name = "leads"
         use_state_management = True
         indexes = [
+            IndexModel([("companyId", 1), ("deletedAt", 1)], name="lead_company_live"),
             IndexModel(
                 [("lead_id", 1)],
                 unique=True,

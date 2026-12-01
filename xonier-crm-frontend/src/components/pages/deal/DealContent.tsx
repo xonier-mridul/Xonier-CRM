@@ -113,6 +113,16 @@ const DealContent = (): JSX.Element => {
   const { hasPermission } = usePermissions();
   const searchFilters = useSearchParams();
   const userid = searchFilters.get("userid");
+  const dashboardTab = searchFilters.get("tab");
+  const dashboardStage = searchFilters.get("stage");
+  useEffect(() => {
+    setCurrentTab(dashboardTab === "won" ? 2 : dashboardTab === "lost" ? 3 : 1);
+    setStageFilter(dashboardStage || "");
+    setCurrentPage(1);
+    setWonCurrentPage(1);
+    setLostCurrentPage(1);
+  }, [dashboardTab, dashboardStage]);
+
 
   // ✅ Build filters object for API calls
   const buildFiltersObject = () => ({

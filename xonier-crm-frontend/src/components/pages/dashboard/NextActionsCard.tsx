@@ -157,6 +157,9 @@ export default function NextActionsCard() {
 
   useEffect(() => {
     void fetchActions();
+    const refresh = () => { void fetchActions(true); };
+    window.addEventListener("xonier:next-actions-updated", refresh);
+    return () => window.removeEventListener("xonier:next-actions-updated", refresh);
   }, [fetchActions]);
 
   const handleComplete = async (action: DashboardNextAction) => {
@@ -165,7 +168,7 @@ export default function NextActionsCard() {
       await api.patch(
         `/next-action/${action.entityType}/${action.entityId}/${action.id}/complete`
       );
-      await fetchActions(true);
+      window.dispatchEvent(new Event("xonier:next-actions-updated"));
     } catch {
       setError("Could not mark action as completed.");
     } finally {
@@ -470,7 +473,12 @@ export default function NextActionsCard() {
                   </div>
 
                   {/* Compact Complete Button */}
-                  {!action.completedAt && (
+                  {!action.completedAt && action.kind === "demo" && (
+                    <Link href={entityHref} className="shrink-0 rounded-lg border border-slate-200 px-2 py-1 text-[11px] font-medium text-cyan-700 hover:underline dark:border-slate-700 dark:text-cyan-300">
+                      Record outcome
+                    </Link>
+                  )}
+                  {!action.completedAt && action.kind !== "demo" && (
                     <button
                       type="button"
                       disabled={completingId === action.id}

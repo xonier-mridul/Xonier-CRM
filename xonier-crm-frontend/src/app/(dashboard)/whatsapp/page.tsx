@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import axios from "axios";
 import Image from "next/image";
 import { useSelector } from "react-redux";
@@ -8,8 +9,9 @@ import { useSearchParams } from "next/navigation";
 import { RootState } from "@/src/store";
 import api from "@/src/lib/axios";
 import { FaWhatsapp } from "react-icons/fa";
-import { ArrowLeft, Check, CheckCheck, Download, FileText, Film, Image as ImageIcon, Info, Loader2, MessageCircle, Music, Paperclip, Pencil, Phone, RefreshCw, Send, Unplug, Search, Users, X } from "lucide-react";
+import { ArrowLeft, Check, CheckCheck, ChevronDown, Copy, Download, Eye, FileText, Film, Forward, Image as ImageIcon, Info, Loader2, MessageCircle, Music, Paperclip, Pencil, Phone, RefreshCw, Reply, Send, Smile, Trash2, Unplug, Search, Users, X } from "lucide-react";
 import ConfirmPopup from "@/src/components/ui/ConfirmPopup";
+import AttachmentViewer, { type ViewableAttachment } from "./AttachmentViewer";
 
 type Connection = { owner?: string; ownerName?: string; phone?: string; status: string; error?: string; qr?: string; qrExpiresAt?: number };
 type Chat = { jid: string; name: string; preview?: string; timestamp: number; phone?: string | null; unreadCount?: number; profilePicUrl?: string | null; participantCount?: number | null };
@@ -32,6 +34,9 @@ type Message = {
   mimeType?: string | null;
   fileSize?: number | null;
   mediaUrl?: string | null;
+  myReaction?: string;
+  reactions?: Record<string, string>;
+  replyTo?: { messageId: string; text: string; type: string; participant?: string };
 };
 type PendingAttachment = {
   data: string;
@@ -42,16 +47,36 @@ type PendingAttachment = {
   kind: "image" | "video" | "audio" | "document";
 };
 type Overview = { admin: boolean; currentUser: string; connections: Connection[] };
+const emojiGroups = [
+  { title: "Smileys", emojis: ["😀", "😃", "😄", "😁", "😆", "😅", "😂", "🤣", "😊", "🙂", "😉", "🙃", "😍", "🥰", "😘", "😋", "😎", "🤩", "🥳", "🤔", "🤫", "😐", "😮", "😬", "😢", "😭", "😤", "😡", "😴", "🙄", "🤯", "🤗"] },
+  { title: "Gestures", emojis: ["👍", "👎", "👏", "🙌", "🙏", "🤝", "👋", "✌️", "👌", "🤞", "💪", "🫶", "👀", "👉", "👆", "✋"] },
+  { title: "Hearts and symbols", emojis: ["❤️", "🩷", "🧡", "💛", "💚", "💙", "💜", "🤍", "💔", "✨", "🔥", "🎉", "💯", "✅", "❌", "⚠️", "⭐", "🚀", "🎁", "💡", "📌", "📅", "📞", "📍"] },
+  { title: "Food and nature", emojis: ["☕", "🍵", "🍕", "🍔", "🎂", "🍫", "🍎", "🥭", "🌸", "🌻", "🌈", "☀️", "🌙", "🐶", "🐱", "🦋"] },
+];
+const emojiPart = String.raw`(?:\p{Extended_Pictographic}\uFE0F|\p{Emoji_Presentation})\p{Emoji_Modifier}?`;
+const emojiSequence = new RegExp(
+  String.raw`\p{Regional_Indicator}{2}|[#*0-9]\uFE0F?\u20E3|${emojiPart}(?:[\u{E0020}-\u{E007E}]+\u{E007F}|(?:\u200D${emojiPart})*)`,
+  "gu",
+);
+const emojiOnlySize = (text: string) => {
+  const emojis = text.match(emojiSequence);
+  if (!emojis || text.replace(emojiSequence, "").trim()) return null;
+  if (emojis.length === 1) return "text-5xl";
+  if (emojis.length <= 3) return "text-4xl";
+  return "text-2xl";
+};
 const formatBytes = (bytes?: number | null) => {
   if (!bytes || bytes <= 0) return "";
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 };
+const quoteText = (message: { text: string; type: string; fileName?: string | null }) =>
+  message.text || message.fileName || ({ image: "Photo", video: "Video", document: "Document", audio: "Audio" } as Record<string, string>)[message.type] || "Message";
 const errorMessage = (error: unknown) => axios.isAxiosError(error)
   ? error.response?.data?.message || "WhatsApp service is unavailable. Please try again." : "Unable to complete this action.";
 const time = (value: number) => value ? new Date(value * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
-const statusLabel: Record<string, string> = { qr: "Scan QR", connecting: "Connecting…", connected: "Connected", reconnecting: "Reconnecting…", disconnected: "Disconnected", error: "Connection needs attention" };
+const statusLabel: Record<string, string> = { qr: "Scan QR", pairing: "Finishing link…", connecting: "Connecting…", connected: "Connected", reconnecting: "Reconnecting…", disconnected: "Disconnected", error: "Connection needs attention" };
 const avatarColor = (value: string) => ["bg-emerald-100 text-emerald-800", "bg-teal-100 text-teal-800", "bg-amber-100 text-amber-800", "bg-sky-100 text-sky-800", "bg-violet-100 text-violet-800"][Array.from(value).reduce((sum, char) => sum + char.charCodeAt(0), 0) % 5];
 const senderTextColor = (value: string) => [
   "text-emerald-700 dark:text-emerald-400",
@@ -80,11 +105,33 @@ function WhatsAppInbox() {
   const [owner, setOwner] = useState("");
   const [chats, setChats] = useState<Chat[]>([]);
   const [selected, setSelected] = useState<Chat | null>(null);
+  const [attachmentPreview, setAttachmentPreview] = useState<(ViewableAttachment & { conversation: string }) | null>(null);
+  const previewConversation = JSON.stringify([owner, selected?.jid]);
+
+  const openAttachment = (message: Message) => {
+    if (!message.mediaUrl) return;
+    const isImage = message.type === "image" || /^data:image\//i.test(message.mediaUrl);
+    const isPdf = /^data:application\/pdf[;,]/i.test(message.mediaUrl)
+      || message.mimeType?.split(";")[0]?.trim().toLowerCase() === "application/pdf"
+      || /\.pdf$/i.test(message.fileName ?? "");
+    setAttachmentPreview({
+      url: message.mediaUrl,
+      name: message.fileName || (isImage ? "WhatsApp image" : isPdf ? "WhatsApp document.pdf" : "WhatsApp document"),
+      kind: isImage ? "image" : isPdf ? "pdf" : "file",
+      conversation: previewConversation,
+    });
+  };
+
+  useEffect(() => { setAttachmentPreview(null); }, [previewConversation]);
   const [profileOpen, setProfileOpen] = useState(false);
   const [profileAbout, setProfileAbout] = useState<string | null>(null);
   const [profileParticipants, setProfileParticipants] = useState<GroupParticipant[]>([]);
   const [profileLoading, setProfileLoading] = useState(false);
   const [profileError, setProfileError] = useState("");
+  const [actionMenu, setActionMenu] = useState<{ message: Message; left: number; edge: number; above: boolean } | null>(null);
+  const [actionPanel, setActionPanel] = useState<"main" | "react" | "forward" | "delete">("main");
+  const [forwardTo, setForwardTo] = useState("");
+  const [actionPending, setActionPending] = useState(false);
   const [messages, setMessages] = useState<Message[]>([]);
   const [query, setQuery] = useState("");
   const [text, setText] = useState("");
@@ -102,6 +149,8 @@ function WhatsAppInbox() {
   const [sending, setSending] = useState(false);
   const [attachment, setAttachment] = useState<PendingAttachment | null>(null);
   const [attachMenuOpen, setAttachMenuOpen] = useState(false);
+  const [emojiPickerOpen, setEmojiPickerOpen] = useState(false);
+  const [replyTarget, setReplyTarget] = useState<Message | null>(null);
   const [editingMessage, setEditingMessage] = useState<Message | null>(null);
   const mediaInputRef = useRef<HTMLInputElement>(null);
   const docInputRef = useRef<HTMLInputElement>(null);
@@ -115,6 +164,8 @@ function WhatsAppInbox() {
   const messageCache = useRef(new Map<string, Message[]>());
   const messageKey = (jid: string) => JSON.stringify([owner, jid]);
   const sendLock = useRef(false);
+  const messageActionLock = useRef(false);
+  const messageActionDialog = useRef<HTMLDivElement>(null);
   const sendAttempt = useRef<{ jid: string; signature: string; requestId: string } | null>(null);
   const generation = useRef(0);
   const openedLeadChat = useRef("");
@@ -130,8 +181,26 @@ function WhatsAppInbox() {
     setProfileError("");
     setAttachment(null);
     setAttachMenuOpen(false);
+    setEmojiPickerOpen(false);
     setEditingMessage(null);
-  }, [selected?.jid]);
+    setReplyTarget(null);
+    setActionMenu(null);
+  }, [owner, selected?.jid]);
+
+  useEffect(() => {
+    if (!actionMenu) return;
+    messageActionDialog.current?.focus();
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setActionMenu(null);
+    };
+    const closeOnResize = () => setActionMenu(null);
+    window.addEventListener("keydown", closeOnEscape);
+    window.addEventListener("resize", closeOnResize);
+    return () => {
+      window.removeEventListener("keydown", closeOnEscape);
+      window.removeEventListener("resize", closeOnResize);
+    };
+  }, [actionMenu]);
 
   useEffect(() => {
     const phone = (searchParams.get("phone") || "").replace(/\D/g, "");
@@ -159,12 +228,14 @@ function WhatsAppInbox() {
     });
   }, [searchParams]);
 
+  const connectionRequest = useRef(0);
   const refreshConnection = useCallback(async (signal?: AbortSignal) => {
+    const request = ++connectionRequest.current;
     const [summary, current] = await Promise.all([
       api.get<Overview>("/whatsapp/connections", { signal }),
       api.get<Connection>("/whatsapp/connection", { signal }),
     ]);
-    if (signal?.aborted) return;
+    if (signal?.aborted || request !== connectionRequest.current) return;
     setOverview(summary.data); setConnection(current.data); setConnectionError("");
   }, []);
 
@@ -180,8 +251,15 @@ function WhatsAppInbox() {
       finally { pending = false; if (active) setLoading(false); }
     };
     void run();
-    const timer = setInterval(() => { if (document.visibilityState === "visible") void run(); }, 4000);
-    return () => { active = false; controller.abort(); clearInterval(timer); };
+    const refreshWhenVisible = () => { if (document.visibilityState === "visible") void run(); };
+    const timer = setInterval(refreshWhenVisible, 2000);
+    document.addEventListener("visibilitychange", refreshWhenVisible);
+    return () => {
+      active = false;
+      controller.abort();
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", refreshWhenVisible);
+    };
   }, [refreshConnection, userId, refreshCount]);
 
   useEffect(() => { const timer = setInterval(() => setClock(Date.now()), 1000); return () => clearInterval(timer); }, []);
@@ -290,7 +368,8 @@ function WhatsAppInbox() {
   const connect = async () => {
     setBusy(true); setError("");
     try { await api.post("/whatsapp/connect", { consent: true }); await refreshConnection(); }
-    catch (err) { setError(errorMessage(err)); } finally { setBusy(false); }
+    catch (err) { setError(errorMessage(err)); setRefreshCount(count => count + 1); }
+    finally { setBusy(false); }
   };
   const disconnect = async () => {
     const { isConfirmed } = await ConfirmPopup({
@@ -303,6 +382,10 @@ function WhatsAppInbox() {
     setBusy(true); setError("");
     try {
       await api.delete("/whatsapp/connection", { params });
+      if (own) {
+        setConnection({ status: "disconnected" });
+        setConnectionError("");
+      }
       chatCache.current.clear(); contactCache.current.clear(); messageCache.current.clear();
       setAllContacts([]); setContactsLoaded(false);
       setChats([]); setSelected(null); setMessages([]); setText(""); generation.current += 1;
@@ -360,6 +443,7 @@ function WhatsAppInbox() {
     if (!message.fromMe || !canSend) return;
     setAttachment(null);
     setAttachMenuOpen(false);
+    setReplyTarget(null);
     setEditingMessage(message);
     setText(message.text || "");
     setError("");
@@ -369,6 +453,54 @@ function WhatsAppInbox() {
   const cancelEdit = () => {
     setEditingMessage(null);
     setText("");
+  };
+
+  const runMessageAction = async (action: "react" | "forward" | "hide" | "revoke", details = {}) => {
+    if (!selected || !actionMenu || !own || messageActionLock.current) return;
+    messageActionLock.current = true;
+    const jid = selected.jid;
+    const messageId = actionMenu.message.messageId;
+    const version = generation.current;
+    setActionPending(true);
+    setError("");
+    try {
+      await api.post("/whatsapp/messages/actions", { jid, messageId, action, ...details });
+      setActionMenu(null);
+      if (generation.current !== version) return;
+      if (action === "hide" || action === "revoke") {
+        setReplyTarget(current => current?.messageId === messageId ? null : current);
+        if (editingMessage?.messageId === messageId) cancelEdit();
+      }
+      if (action === "forward" && forwardTo !== jid) return;
+      const { data } = await api.get<Message[]>("/whatsapp/messages", { params: { jid } });
+      if (generation.current !== version) return;
+      messageCache.current.set(messageKey(jid), data);
+      setMessages(data);
+    } catch (err) {
+      if (generation.current === version) {
+        setActionMenu(null);
+        setError(errorMessage(err));
+      }
+    } finally {
+      messageActionLock.current = false;
+      setActionPending(false);
+    }
+  };
+
+  const insertEmoji = (emoji: string) => {
+    const input = messageInputRef.current;
+    if (!input || input.disabled) return;
+    const start = input.selectionStart;
+    const end = input.selectionEnd;
+    const next = input.value.slice(0, start) + emoji + input.value.slice(end);
+    if (next.length > input.maxLength) return;
+    setText(next);
+    requestAnimationFrame(() => {
+      if (messageInputRef.current !== input || input.disabled) return;
+      input.setSelectionRange(start + emoji.length, start + emoji.length);
+      input.style.height = "auto";
+      input.style.height = `${Math.min(input.scrollHeight, 128)}px`;
+    });
   };
 
   const send = async () => {
@@ -419,7 +551,7 @@ function WhatsAppInbox() {
     if (!value && !attachment) return;
     sendLock.current = true; setSending(true); setError("");
     const version = generation.current;
-    const signature = attachment ? `${attachment.kind}:${attachment.fileName}:${value}` : value;
+    const signature = JSON.stringify([attachment?.kind, attachment?.fileName, value, replyTarget?.messageId]);
     if (sendAttempt.current?.jid !== jid || sendAttempt.current.signature !== signature) {
       sendAttempt.current = { jid, signature, requestId: crypto.randomUUID() };
     }
@@ -428,6 +560,7 @@ function WhatsAppInbox() {
         jid,
         text: value,
         requestId: sendAttempt.current.requestId,
+        ...(replyTarget ? { replyToMessageId: replyTarget.messageId } : {}),
         ...(attachment
           ? {
             media: {
@@ -444,6 +577,7 @@ function WhatsAppInbox() {
       if (generation.current !== version) return;
       setText("");
       setAttachment(null);
+      setReplyTarget(null);
       const result = await api.get<Message[]>("/whatsapp/messages", { params: { jid } });
       if (generation.current === version) {
         messageCache.current.set(messageKey(jid), result.data);
@@ -469,6 +603,9 @@ function WhatsAppInbox() {
     || (selected && messageError && `Could not load messages. ${messageError}`);
   const qrValid = Boolean(connection.qr && connection.qrExpiresAt && connection.qrExpiresAt > clock);
   const canSend = own && connection.status === "connected" && Boolean(selected);
+  const messagesById = new Map(messages.map(message => [message.messageId, message]));
+  const quoteSender = (message: Message) => message.fromMe ? "You"
+    : message.senderName || message.senderPhone || (selected?.jid.endsWith("@g.us") ? "Group participant" : selected?.name || "Contact");
 
   return (
     // The dashboard supplies 1.5rem padding; offset 0.5rem for a 1rem page gutter.
@@ -496,14 +633,18 @@ function WhatsAppInbox() {
           <div className="mt-5 flex items-center gap-3 rounded-xl bg-emerald-50 p-4 text-sm text-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-200">
             <Loader2 className="animate-spin" size={20} /> Restoring your linked WhatsApp session automatically. Your synced chats remain available while it reconnects.
           </div>}
-        {!loading && !connectionError && own && connection.status !== "connected" && !(connection.phone && ["connecting", "reconnecting"].includes(connection.status)) && <div className="mt-5 grid gap-6 md:grid-cols-[300px_1fr]">
+        {own && connection.status === "pairing" &&
+          <div role="status" className="mt-5 flex items-center gap-3 rounded-xl bg-emerald-50 p-4 text-sm text-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-200">
+            <Loader2 className="animate-spin" size={20} /> QR scanned. Waiting for WhatsApp to finish linking this device.
+          </div>}
+        {!loading && !connectionError && own && !["connected", "pairing"].includes(connection.status) && !(connection.phone && ["connecting", "reconnecting"].includes(connection.status)) && <div className="mt-5 grid gap-6 md:grid-cols-[300px_1fr]">
           <div className="flex min-h-64 items-center justify-center rounded-xl border border-slate-200 bg-white p-3 text-slate-500">
-            {qrValid ? <Image unoptimized src={connection.qr!} alt="Scan with WhatsApp Linked devices to connect your account" width={280} height={280} /> : (busy || ["connecting", "reconnecting"].includes(connection.status)) ? <div className="flex items-center gap-2"><Loader2 className="animate-spin" size={20} />Preparing connection…</div> : <p className="px-6 text-center text-sm">Your QR code will appear here after you connect.</p>}
+            {qrValid ? <Image unoptimized src={connection.qr!} alt="Scan with WhatsApp Linked devices to connect your account" width={280} height={280} /> : (busy || ["connecting", "reconnecting"].includes(connection.status)) ? <div className="flex items-center gap-2"><Loader2 className="animate-spin" size={20} />Preparing connection…</div> : <p className="px-6 text-center text-sm">Select Connect WhatsApp to generate a QR code.</p>}
           </div>
           <div className="space-y-4 text-sm"><h3 className="text-lg font-semibold">Link WhatsApp with a QR code</h3><ol className="list-decimal space-y-2 pl-5"><li>Open WhatsApp on your phone.</li><li>Open Settings or the menu, then choose <strong>Linked devices</strong>.</li><li>Choose <strong>Link a device</strong> and scan this QR.</li></ol>
             <p className="text-slate-500 dark:text-slate-400">Personal WhatsApp and WhatsApp Business can be linked. Available history will sync after connection; some older messages may be unavailable.</p>
             <label className="flex items-start gap-2"><input type="checkbox" checked={consent} onChange={event => setConsent(event.target.checked)} className="mt-1" /><span>I agree to sync chats into Xonier CRM.</span></label>
-            <button disabled={!consent || busy || loading || connection.status === "connecting" || connection.status === "reconnecting" || connection.status === "qr"} onClick={() => void connect()} className="rounded-lg bg-emerald-600 px-4 py-2.5 font-semibold text-white disabled:opacity-50">{busy ? "Connecting…" : "Connect WhatsApp"}</button>
+            <button disabled={!consent || busy || loading || Boolean(connection.phone) || connection.status === "connecting" || connection.status === "reconnecting" || connection.status === "qr"} onClick={() => void connect()} className="rounded-lg bg-emerald-600 px-4 py-2.5 font-semibold text-white disabled:opacity-50">{busy ? "Connecting…" : "Connect WhatsApp"}</button>
             {connection.status === "qr" && <p className="text-xs text-slate-500">{qrValid ? "QR refreshes automatically. Scan only on your own phone." : "Waiting for the next QR. If it does not refresh, disconnect and try again."}</p>}
             {connection.error && <p className="text-red-600">{connection.error}</p>}
           </div>
@@ -610,15 +751,40 @@ function WhatsAppInbox() {
               )}
             </div>
           </div> : selected ? <><div className="flex h-[72px] shrink-0 items-center gap-3 border-b border-[#e9edef] bg-[#f0f2f5] px-4 dark:border-slate-700 dark:bg-slate-800"><button onClick={() => { generation.current += 1; setSelected(null); }} className="rounded-full p-1 text-[#54656f] md:hidden" aria-label="Back to chats"><ArrowLeft size={20} /></button><button type="button" onClick={() => void openProfile()} title={selected.jid.endsWith("@g.us") ? "View group info" : "View contact profile"} className="flex min-w-0 flex-1 items-center gap-3 rounded-lg text-left transition-colors hover:bg-white/60 dark:hover:bg-slate-700"><ChatAvatar name={selected.name} src={selected.profilePicUrl} /><span className="min-w-0"><span className="block truncate text-[15px] font-semibold">{selected.name}</span><span className="block truncate text-xs text-[#667781] dark:text-slate-400">{selected.jid.endsWith("@g.us") ? (selected.participantCount ? `Group · ${selected.participantCount} members · click for group info` : "Group conversation · click for group info") : (selected.phone || selected.jid.split("@")[0])}</span></span></button>{!own && <span className="text-xs text-slate-500">Admin view</span>}</div>
-            <div className="flex-1 space-y-2 overflow-y-auto bg-[#efeae2] px-4 py-5 sm:px-8 dark:bg-[#111b21]" style={{ backgroundImage: "radial-gradient(rgba(120,110,95,0.08) 0.7px, transparent 0.7px)", backgroundSize: "20px 20px" }}>
+            <div
+              className="flex-1 space-y-2 overflow-y-auto bg-[#f7f3eb] bg-[url('/images/trakeroo-chat-wallpaper.png')] bg-repeat bg-[length:620px_620px] px-4 py-5 sm:px-8 dark:bg-[#111b21] dark:bg-none"
+            >
               {messages.map(message => {
                 const isGroup = selected.jid.endsWith("@g.us");
-                const canEditThis = canSend && message.fromMe && (message.type === "text" || Boolean(message.text));
+                const emojiSize = message.type === "text" && !message.replyTo ? emojiOnlySize(message.text) : null;
+                const quoted = message.replyTo ? messagesById.get(message.replyTo.messageId) : undefined;
                 const senderKey = message.senderPhone || message.senderJid || message.senderName || "";
                 const showGroupSender = isGroup && !message.fromMe && Boolean(message.senderPhone || message.senderName || message.senderJid);
                 return (
-                  <div key={message.messageId} className={`group flex ${message.fromMe ? "justify-end" : "justify-start"}`}>
-                    <div className={`relative max-w-[88%] rounded-lg px-3 py-2 shadow-[0_1px_1px_rgba(0,0,0,0.08)] sm:max-w-[72%] ${message.fromMe ? "rounded-tr-sm bg-[#d9fdd3] dark:bg-[#005c4b]" : "rounded-tl-sm bg-white dark:bg-[#202c33]"}`}>
+                  <div key={message.messageId} className={`group flex items-end gap-1 ${message.fromMe ? "justify-end" : "justify-start"}`}>
+                    <button
+                      type="button"
+                      aria-label="Message actions"
+                      aria-haspopup="dialog"
+                      aria-expanded={actionMenu?.message.messageId === message.messageId}
+                      disabled={actionPending}
+                      onClick={event => {
+                        const anchor = event.currentTarget.getBoundingClientRect();
+                        const above = anchor.bottom > window.innerHeight / 2;
+                        setActionPanel("main");
+                        setForwardTo("");
+                        setActionMenu({ message, above,
+                          edge: above ? window.innerHeight - anchor.top + 4 : anchor.bottom + 4,
+                          left: Math.max(8, Math.min(anchor.left, window.innerWidth - 248)),
+                        });
+                      }}
+                      className={`shrink-0 self-start rounded-full p-1.5 text-slate-500 hover:bg-black/10 focus-visible:ring-2 focus-visible:ring-emerald-600 dark:text-slate-300 dark:hover:bg-white/10 ${message.fromMe ? "order-first" : "order-last"}`}
+                    >
+                      <ChevronDown size={16} />
+                    </button>
+                    <div className={`relative max-w-[88%] sm:max-w-[72%] ${emojiSize
+                      ? "px-2 py-1"
+                      : `rounded-lg px-3 py-2 shadow-[0_1px_1px_rgba(0,0,0,0.08)] ${message.fromMe ? "rounded-tr-sm bg-[#d9fdd3] dark:bg-[#005c4b]" : "rounded-tl-sm bg-white dark:bg-[#202c33]"}`}`}>
                       {showGroupSender && (
                         <div className="mb-1 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
                           <span className={`truncate text-[12.5px] font-semibold leading-tight ${senderTextColor(senderKey)}`}>
@@ -631,16 +797,15 @@ function WhatsAppInbox() {
                           )}
                         </div>
                       )}
-                      {canEditThis && (
-                        <button
-                          type="button"
-                          onClick={() => startEdit(message)}
-                          title="Edit message"
-                          aria-label="Edit message"
-                          className="absolute -left-8 top-1.5 hidden rounded-full bg-white/90 p-1.5 text-slate-600 shadow-xs transition hover:bg-white hover:text-[#008069] group-hover:inline-flex dark:bg-slate-800 dark:text-slate-300 dark:hover:text-emerald-400"
-                        >
-                          <Pencil size={13} />
-                        </button>
+                      {message.replyTo && (
+                        <div className="mb-1.5 rounded-md border-l-2 border-emerald-600 bg-black/5 px-2.5 py-1.5 text-xs dark:bg-white/10">
+                          <p className="truncate font-semibold text-[#008069] dark:text-emerald-300">
+                            {quoted ? quoteSender(quoted) : "Quoted message"}
+                          </p>
+                          <p className="line-clamp-2 break-words text-slate-600 dark:text-slate-300">
+                            {quoteText(quoted || message.replyTo)}
+                          </p>
+                        </div>
                       )}
 
                       {/* Media / File Attachment Rendering */}
@@ -648,11 +813,18 @@ function WhatsAppInbox() {
                         <div className="mb-1.5 overflow-hidden rounded-lg">
                           {message.mediaUrl ? (
                             <div className="relative">
-                              <img
-                                src={message.mediaUrl}
-                                alt={message.fileName || "Image attachment"}
-                                className="max-h-64 w-auto rounded-lg object-cover"
-                              />
+                              <button
+                                type="button"
+                                onClick={() => openAttachment(message)}
+                                aria-label={`View ${message.fileName || "image attachment"}`}
+                                className="block max-w-full cursor-zoom-in overflow-hidden rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600"
+                              >
+                                <img
+                                  src={message.mediaUrl}
+                                  alt={message.fileName || "Image attachment"}
+                                  className="max-h-64 max-w-full rounded-lg object-contain"
+                                />
+                              </button>
                               <a
                                 href={message.mediaUrl}
                                 download={message.fileName || "whatsapp-image"}
@@ -712,36 +884,43 @@ function WhatsAppInbox() {
                             </div>
                           </div>
                           {message.mediaUrl && (
+                            <div className="flex shrink-0 items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => openAttachment(message)}
+                                aria-label={`View ${message.fileName || "document"}`}
+                                className="flex items-center gap-1 rounded-lg bg-white/80 px-2 py-1.5 text-xs font-medium text-[#008069] hover:bg-white dark:bg-slate-800 dark:text-emerald-300"
+                              >
+                                <Eye size={15} /> <span className="hidden sm:inline">View</span>
+                              </button>
                             <a
                               href={message.mediaUrl}
                               download={message.fileName || "document"}
                               title="Download file"
+                              aria-label={`Download ${message.fileName || "document"}`}
                               className="rounded-lg bg-white/80 p-1.5 text-[#008069] transition hover:bg-white dark:bg-slate-800 dark:text-emerald-300"
                             >
                               <Download size={15} />
                             </a>
+                            </div>
                           )}
                         </div>
                       )}
 
                       {(message.text || message.type === "text" || message.type === "unsupported") && (
-                        <p className="whitespace-pre-wrap break-words text-[14px] leading-[1.45]">
+                        <p className={`whitespace-pre-wrap break-words ${emojiSize ? `${emojiSize} leading-tight` : "text-[14px] leading-[1.45]"}`}>
                           {message.text || (message.type === "text" ? "" : `[${message.type} — open on your phone]`)}
                         </p>
                       )}
 
                       <div className="mt-1 flex items-center justify-end gap-1 text-[10px] text-[#667781] dark:text-slate-400">
+                        {(message.myReaction || Object.keys(message.reactions ?? {}).length > 0) && (
+                          <span className="mr-auto text-base leading-none" aria-label="Message reactions">
+                            {Array.from(new Set([message.myReaction, ...Object.values(message.reactions ?? {})].filter(Boolean))).join(" ")}
+                          </span>
+                        )}
                         {message.edited && <span className="italic">Edited ·</span>}
                         <span>{time(message.timestamp)}</span>
-                        {message.fromMe && canEditThis && (
-                          <button
-                            type="button"
-                            onClick={() => startEdit(message)}
-                            className="ml-1 inline-flex items-center gap-0.5 text-[10px] font-medium text-[#008069] opacity-75 hover:opacity-100 hover:underline dark:text-emerald-300 sm:hidden"
-                          >
-                            Edit
-                          </button>
-                        )}
                         {message.fromMe && (message.status >= 3 ? <CheckCheck size={14} className={message.status >= 4 ? "text-[#53bdeb]" : ""} /> : message.status >= 2 ? <Check size={14} /> : <span>{message.status === 0 ? "Failed" : "Pending"}</span>)}
                       </div>
                     </div>
@@ -750,6 +929,19 @@ function WhatsAppInbox() {
               })}
               <div ref={bottom} />
             </div>
+
+            {replyTarget && (
+              <div className="flex shrink-0 items-center gap-3 border-t border-slate-200 bg-emerald-50 px-4 py-2 text-xs dark:border-slate-700 dark:bg-emerald-950/60">
+                <Reply size={15} className="shrink-0 text-[#008069] dark:text-emerald-300" />
+                <div className="min-w-0 flex-1">
+                  <p className="truncate font-semibold text-[#008069] dark:text-emerald-300">Replying to {quoteSender(replyTarget)}</p>
+                  <p className="truncate text-slate-600 dark:text-slate-300">{quoteText(replyTarget)}</p>
+                </div>
+                <button type="button" disabled={sending} onClick={() => setReplyTarget(null)} aria-label="Cancel reply" className="rounded-full p-1 text-slate-500 hover:bg-black/5 dark:text-slate-300 dark:hover:bg-white/10">
+                  <X size={16} />
+                </button>
+              </div>
+            )}
 
             {/* Editing Banner */}
             {editingMessage && (
@@ -865,7 +1057,10 @@ function WhatsAppInbox() {
                 <button
                   type="button"
                   disabled={!canSend || sending || Boolean(editingMessage)}
-                  onClick={() => setAttachMenuOpen((open) => !open)}
+                  onClick={() => {
+                    setEmojiPickerOpen(false);
+                    setAttachMenuOpen(open => !open);
+                  }}
                   aria-label="Attach media or file"
                   title="Attach media or file"
                   className="rounded-full p-2.5 text-[#54656f] transition-colors hover:bg-[#e1e7e9] disabled:opacity-40 dark:text-slate-300 dark:hover:bg-slate-700"
@@ -903,6 +1098,50 @@ function WhatsAppInbox() {
                 )}
               </div>
 
+              <div
+                className="relative shrink-0"
+                onBlur={event => {
+                  if (!event.currentTarget.contains(event.relatedTarget)) setEmojiPickerOpen(false);
+                }}
+                onKeyDown={event => {
+                  if (event.key !== "Escape" || !emojiPickerOpen) return;
+                  event.stopPropagation();
+                  setEmojiPickerOpen(false);
+                  messageInputRef.current?.focus();
+                }}
+              >
+                <button
+                  type="button"
+                  disabled={!canSend || sending}
+                  onClick={() => {
+                    setAttachMenuOpen(false);
+                    setEmojiPickerOpen(open => !open);
+                  }}
+                  aria-label="Choose emoji"
+                  aria-expanded={canSend && !sending && emojiPickerOpen}
+                  title="Choose emoji"
+                  className="rounded-full p-2.5 text-[#54656f] transition-colors hover:bg-[#e1e7e9] disabled:opacity-40 dark:text-slate-300 dark:hover:bg-slate-700"
+                >
+                  <Smile size={20} />
+                </button>
+                {canSend && !sending && emojiPickerOpen && (
+                  <div aria-label="Emoji picker" role="group" className="absolute bottom-full -left-12 z-30 mb-2 max-h-[min(45dvh,19rem)] w-[min(17.5rem,calc(100vw-3rem))] overflow-y-auto rounded-xl border border-slate-200 bg-white p-2 shadow-xl dark:border-slate-700 dark:bg-slate-800">
+                    {emojiGroups.map(group => (
+                      <div key={group.title} className="mb-2 last:mb-0">
+                        <p className="px-1.5 py-1 text-xs font-medium text-slate-600 dark:text-slate-300">{group.title}</p>
+                        <div className="grid grid-cols-7 gap-0.5">
+                          {group.emojis.map(emoji => (
+                            <button key={emoji} type="button" onMouseDown={event => event.preventDefault()} onClick={() => insertEmoji(emoji)} className="aspect-square rounded-md text-xl hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-emerald-600 dark:hover:bg-slate-700">
+                              {emoji}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
               <textarea
                 ref={messageInputRef}
                 aria-label="Message"
@@ -922,6 +1161,8 @@ function WhatsAppInbox() {
                     void send();
                   } else if (event.key === "Escape" && editingMessage) {
                     cancelEdit();
+                  } else if (event.key === "Escape" && replyTarget) {
+                    setReplyTarget(null);
                   }
                 }}
                 placeholder={
@@ -954,6 +1195,90 @@ function WhatsAppInbox() {
           </> : <div className="flex h-full flex-col items-center justify-center border-b-[5px] border-[#25d366] bg-[#f8faf9] p-8 text-center dark:bg-[#111b21]"><span className="mb-5 flex h-24 w-24 items-center justify-center rounded-full bg-[#e7f8ef] text-[#008069] dark:bg-emerald-950"><FaWhatsapp size={51} /></span><h2 className="text-2xl font-light text-[#41525d] dark:text-slate-200">WhatsApp for your team</h2><p className="mt-3 max-w-sm text-sm leading-6 text-[#667781] dark:text-slate-400">Select a chat to see your synced conversation and reply from your connected number.</p><p className="mt-8 text-xs text-[#8696a0]">Recent synced chats · Up to 100 messages per conversation</p></div>}
         </div>
       </section>
+      {actionMenu && createPortal(
+        <div className="fixed inset-0 z-[90]" onClick={() => { if (!actionPending) setActionMenu(null); }}>
+          <div
+            ref={messageActionDialog}
+            tabIndex={-1}
+            role="dialog"
+            aria-label="Message actions"
+            className="fixed w-60 max-w-[calc(100vw-16px)] overflow-auto rounded-xl border border-slate-200 bg-white p-1.5 text-sm text-slate-800 shadow-xl dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+            style={{ left: actionMenu.left, [actionMenu.above ? "bottom" : "top"]: actionMenu.edge,
+              maxHeight: Math.max(80, window.innerHeight - actionMenu.edge - 8) }}
+            onClick={event => event.stopPropagation()}
+          >
+            {actionPanel === "main" && <>
+              {canSend && <div className="mb-1 grid grid-cols-6 border-b border-slate-200 pb-1 dark:border-slate-700">
+                {["👍", "❤️", "😂", "😮", "😢", "🙏"].map(emoji => (
+                  <button type="button" key={emoji} disabled={actionPending} aria-label={`React ${emoji}`}
+                    onClick={() => void runMessageAction("react", { emoji: actionMenu.message.myReaction === emoji ? "" : emoji })}
+                    className="rounded-md p-1 text-xl hover:bg-slate-100 dark:hover:bg-slate-800">{emoji}</button>
+                ))}
+              </div>}
+              {[
+                { label: "Reply", icon: Reply, enabled: canSend, onClick: () => {
+                  if (editingMessage) cancelEdit();
+                  setReplyTarget(actionMenu.message);
+                  setActionMenu(null);
+                  requestAnimationFrame(() => messageInputRef.current?.focus());
+                } },
+                { label: "Copy", icon: Copy, enabled: Boolean(actionMenu.message.text || actionMenu.message.fileName), onClick: () => {
+                  void navigator.clipboard.writeText(actionMenu.message.text || actionMenu.message.fileName || "")
+                    .catch(() => setError("Could not copy this message."));
+                  setActionMenu(null);
+                } },
+                { label: "React", icon: Smile, enabled: canSend, onClick: () => setActionPanel("react") },
+                { label: "Forward", icon: Forward, enabled: canSend && Boolean(chats.length), onClick: () => setActionPanel("forward") },
+                { label: "Edit", icon: Pencil, enabled: canSend && actionMenu.message.fromMe && Boolean(actionMenu.message.text), onClick: () => {
+                  startEdit(actionMenu.message);
+                  setActionMenu(null);
+                } },
+                { label: "Delete", icon: Trash2, enabled: own, onClick: () => setActionPanel("delete") },
+              ].map(({ label, icon: Icon, enabled, onClick }) => (
+                <button key={label} type="button" disabled={!enabled || actionPending} onClick={onClick}
+                  className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left hover:bg-slate-100 disabled:opacity-40 dark:hover:bg-slate-800">
+                  <Icon size={16} /> {label}
+                </button>
+              ))}
+            </>}
+            {actionPanel !== "main" && (
+              <button type="button" disabled={actionPending} onClick={() => setActionPanel("main")}
+                className="mb-1 flex w-full items-center gap-2 rounded-lg px-3 py-2 font-semibold hover:bg-slate-100 dark:hover:bg-slate-800">
+                <ArrowLeft size={15} /> {actionPanel === "react" ? "Choose reaction" : actionPanel === "forward" ? "Forward to chat" : "Delete message"}
+              </button>
+            )}
+            {actionPanel === "react" && <>
+              <div className="grid grid-cols-6">
+                {emojiGroups.flatMap(group => group.emojis).map(emoji => (
+                  <button key={emoji} type="button" aria-label={`React ${emoji}`} disabled={actionPending}
+                    onClick={() => void runMessageAction("react", { emoji: actionMenu.message.myReaction === emoji ? "" : emoji })}
+                    className="rounded-md p-1 text-xl hover:bg-slate-100 dark:hover:bg-slate-800">{emoji}</button>
+                ))}
+              </div>
+              {actionMenu.message.myReaction && <button type="button" disabled={actionPending} onClick={() => void runMessageAction("react", { emoji: "" })} className="w-full rounded-lg px-3 py-2 text-left hover:bg-slate-100 dark:hover:bg-slate-800">Remove reaction</button>}
+            </>}
+            {actionPanel === "forward" && <div className="space-y-2 px-2 pb-2">
+              <select aria-label="Destination chat" value={forwardTo} onChange={event => setForwardTo(event.target.value)}
+                disabled={actionPending} className="w-full rounded-md border border-slate-300 bg-transparent px-2 py-2 dark:border-slate-600 dark:bg-slate-900">
+                <option value="">Select a chat</option>
+                {chats.map(chat => <option key={chat.jid} value={chat.jid}>{chat.name}</option>)}
+              </select>
+              <button type="button" disabled={!forwardTo || actionPending} onClick={() => void runMessageAction("forward", { destination: forwardTo })}
+                className="w-full rounded-md bg-emerald-700 px-3 py-2 text-white disabled:opacity-40">{actionPending ? "Forwarding…" : "Forward message"}</button>
+            </div>}
+            {actionPanel === "delete" && <div className="space-y-1 px-2 pb-2">
+              <p className="px-2 pb-1 text-xs text-slate-500 dark:text-slate-400">Choose where to remove this message.</p>
+              <button type="button" disabled={actionPending} onClick={() => void runMessageAction("hide")}
+                className="w-full rounded-md px-2 py-2 text-left text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/40">Remove from CRM chat</button>
+              {canSend && actionMenu.message.fromMe && <button type="button" disabled={actionPending} onClick={() => void runMessageAction("revoke")}
+                className="w-full rounded-md px-2 py-2 text-left text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/40">Delete for everyone</button>}
+            </div>}
+          </div>
+        </div>, document.body,
+      )}
+      {attachmentPreview?.conversation === previewConversation && (
+        <AttachmentViewer attachment={attachmentPreview} onClose={() => setAttachmentPreview(null)} />
+      )}
       <p className="text-xs text-slate-500 dark:text-slate-400">This connection uses WhatsApp Linked devices. WhatsApp changes can require reconnecting, and unofficial clients can cause account restrictions.</p>
     </div>
   );

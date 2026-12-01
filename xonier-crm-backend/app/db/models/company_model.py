@@ -40,6 +40,7 @@ class CompanyModel(Document):
     subscriptionCount: int = 0
     country: Optional[COUNTRY_CODE] = None
     currency: str = "USD"
+    dealAttentionThresholds: dict[str, int] = Field(default_factory=dict)
     paymentMethods: List[str] = Field(default_factory=list)
     paymentTerms: List[str] = Field(default_factory=list)
 

@@ -33,8 +33,8 @@ _STATUS_FIELDS = {
 
 
 class AgentService:
-    async def get_breakdown(self, user):
-        company_id = PydanticObjectId(user["companyId"])
+    async def get_breakdown(self, user, *, selected_users=None, company_id=None):
+        company_id = company_id or PydanticObjectId(user["companyId"])
         scope = {"companyId": company_id, "deletedAt": None}
         # Same rule as campaigns/leads: only admins, managers and users who can
         # manage below see every agent; everyone else sees only themselves.
@@ -101,8 +101,10 @@ class AgentService:
                 entry["meetings"] += 1
 
         agent_ids = {uid for uid in (set(campaign_counts) | set(by_agent)) if ObjectId.is_valid(uid)}
-        if own_id:
+        if own_id and selected_users is None:
             agent_ids &= {own_id}
+        if selected_users is not None:
+            agent_ids.intersection_update(map(str, selected_users))
         users = await UserModel.get_pymongo_collection().find(
             {**scope, "status": {"$ne": "deleted"},
              "_id": {"$in": [PydanticObjectId(uid) for uid in agent_ids]}},

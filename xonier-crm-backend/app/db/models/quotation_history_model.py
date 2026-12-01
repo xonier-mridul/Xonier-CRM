@@ -32,6 +32,7 @@ class QuotationHistoryModel(BaseDocument):
             IndexModel([("quotation", 1)]),
             IndexModel([("eventType", 1)]),
             IndexModel([("createdAt", -1)]),
+            IndexModel([("companyId", 1), ("eventType", 1), ("createdAt", 1)], name="quote_history_company_event_date"),
         ]
 
     

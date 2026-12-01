@@ -81,16 +81,23 @@ export default function BoardView({
     setPrefsLoaded(true);
   }, []);
 
-  // Default to only first 2 departments expanded if no saved preference exists for a category
+  // Keep the board in accordion mode: normalize old multi-open preferences to one open department.
   useEffect(() => {
     if (!prefsLoaded || categories.length === 0) return;
     setCollapsedMap((prev) => {
-      const hasAnySaved = Object.keys(prev).length > 0;
-      if (hasAnySaved) return prev;
+      const hasSavedPreference = Object.keys(prev).length > 0;
+      const firstOpen = hasSavedPreference
+        ? categories.find((cat) => prev[cat.id] === false)?.id
+        : categories[0]?.id;
       const next: Record<string, boolean> = {};
-      categories.forEach((cat, idx) => {
-        next[cat.id] = idx >= 2;
+      categories.forEach((cat) => {
+        next[cat.id] = cat.id !== firstOpen;
       });
+      try {
+        localStorage.setItem(COLLAPSE_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // ignore storage errors
+      }
       return next;
     });
   }, [prefsLoaded, categories]);
@@ -105,10 +112,12 @@ export default function BoardView({
   };
 
   const toggleCategoryCollapse = (catId: string) => {
-    persistCollapsed({
-      ...collapsedMap,
-      [catId]: !collapsedMap[catId],
+    const shouldOpen = Boolean(collapsedMap[catId]);
+    const next: Record<string, boolean> = {};
+    categories.forEach((category) => {
+      next[category.id] = category.id !== catId || !shouldOpen;
     });
+    persistCollapsed(next);
   };
 
   const toggleHideEmpty = () => {
@@ -127,11 +136,11 @@ export default function BoardView({
     categories.length > 0 && categories.every((c) => Boolean(collapsedMap[c.id]));
 
   const handleToggleAll = () => {
-    const nextState = !allCollapsed;
     const next: Record<string, boolean> = {};
     categories.forEach((c) => {
-      next[c.id] = nextState;
+      next[c.id] = true;
     });
+    if (allCollapsed && categories[0]) next[categories[0].id] = false;
     persistCollapsed(next);
   };
 
@@ -219,9 +228,11 @@ export default function BoardView({
                     setSelectedDeptId("all");
                   } else {
                     setSelectedDeptId(cat.id);
-                    if (collapsedMap[cat.id]) {
-                      persistCollapsed({ ...collapsedMap, [cat.id]: false });
-                    }
+                    const next: Record<string, boolean> = {};
+                    categories.forEach((category) => {
+                      next[category.id] = category.id !== cat.id;
+                    });
+                    persistCollapsed(next);
                   }
                 }}
                 className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-all duration-150 cursor-pointer ${
@@ -271,7 +282,7 @@ export default function BoardView({
               className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200/80 dark:border-slate-700 hover:border-slate-300 transition-all duration-150 cursor-pointer"
             >
               {allCollapsed ? <ChevronsUpDown size={13} /> : <ChevronsDownUp size={13} />}
-              <span>{allCollapsed ? "Expand all" : "Collapse all"}</span>
+              <span>{allCollapsed ? "Open first" : "Collapse all"}</span>
             </button>
           )}
         </div>
@@ -284,8 +295,7 @@ export default function BoardView({
             (s) => s.category?.id === cat.id || (s as any).category === cat.id,
           );
           const catTasks = tasks.filter((t) => t.category?.id === cat.id);
-          const isCollapsed =
-            selectedDeptId === cat.id ? false : Boolean(collapsedMap[cat.id]);
+          const isCollapsed = Boolean(collapsedMap[cat.id]);
 
           return (
             <CategoryBoard

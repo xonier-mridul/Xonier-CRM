@@ -39,5 +39,6 @@ class ActivityModel(BaseDocument):
         indexes = [
             IndexModel([("userId", 1)], name="userId"),
             IndexModel([("entityType",1)], name="entityType"),
-            IndexModel([("createdAt", -1)], name="createdAt")
+            IndexModel([("createdAt", -1)], name="createdAt"),
+            IndexModel([("companyId", 1), ("entityType", 1), ("action", 1), ("createdAt", 1)], name="activity_company_entity_action_date")
         ]

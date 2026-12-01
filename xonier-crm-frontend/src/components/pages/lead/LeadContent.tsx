@@ -249,6 +249,13 @@ const LeadContent = (): JSX.Element => {
 
   const selectedAssignee = userData.find(user => (user.id || user._id) === selectedUserId);
   const selectedReassignee = userData.find(user => (user.id || user._id) === selectedReassignUserId);
+  const dashboardTab = searchParams.get("tab");
+  useEffect(() => {
+    const tabs: Record<string, number> = { won: TAB.WON, lost: TAB.LOST, assigned: TAB.ASSIGNED };
+    const tab = tabs[dashboardTab ?? ""];
+    setCurrentTab(tab ?? TAB.ALL);
+  }, [dashboardTab]);
+
   const userid = searchParams.get("userid");
   const query = userid ? { userid } : {};
 

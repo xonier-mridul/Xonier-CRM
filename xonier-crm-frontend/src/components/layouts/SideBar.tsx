@@ -110,7 +110,7 @@ const SideBar = () => {
     if (pathname.startsWith("/leads") || pathname.startsWith("/sales/tasks")) {
       setOpenMenu("sales")
     }
-    if (pathname.startsWith("/pipeline") || pathname.startsWith("/campaigns") || pathname.startsWith("/agents")) {
+    if (pathname.startsWith("/pipeline") || pathname.startsWith("/campaigns")) {
       setOpenMenu("sales")
     }
     if (pathname.startsWith("/deals")) {
@@ -179,7 +179,6 @@ const SideBar = () => {
           pathname.startsWith("/sales/tasks") ||
           pathname.startsWith("/pipeline") ||
           pathname.startsWith("/campaigns") ||
-          pathname.startsWith("/agents") ||
           pathname.startsWith("/deals") ||
           pathname.startsWith("/quotations") ||
           pathname.startsWith("/invoice");
@@ -924,19 +923,6 @@ const isSuperAdmin = auth.user?.userRole?.some(
                         {t("campaigns", { defaultValue: "Campaigns" })}
                       </Link>
                     </li>}
-                    {(hasPermission(PERMISSIONS.readLead) && hasPermission(PERMISSIONS.readUser) && hasFeature(FEATURES.CRM)) && <li>
-                      <Link
-                        href="/agents"
-                        onClick={handleNavClick("/agents")}
-                        className={`${isActive("/agents")
-                          ? "dark:text-[#5aa8ba] text-[#01728e] border-l-2 bg-[#01728e]/10 dark:bg-[#01728e]/20 border-[#01728e] dark:border-[#5aa8ba]"
-                          : "border-l-2 border-transparent"
-                          } flex items-center gap-2.5 px-3 py-2 text-sm rounded-md hover:bg-cyan-600/5 transition-all`}
-                      >
-                        <SubDot />
-                        {t("reports", { defaultValue: "Reports" })}
-                      </Link>
-                    </li>}
                     {(hasPermission(PERMISSIONS.readEnquiry)&&  (hasFeature(FEATURES.CRM))) && <li>
                       <Link
                         href="/enquiry"
@@ -954,6 +940,21 @@ const isSuperAdmin = auth.user?.userRole?.some(
                 )}
               </AnimatePresence>
             </li>}
+            {hasFeature(FEATURES.CRM) && (hasPermission(PERMISSIONS.readLead) || hasPermission(PERMISSIONS.readDeal) || hasPermission(PERMISSIONS.readQuote)) && (
+              <li>
+                <Link
+                  href="/crm-reports"
+                  onClick={handleNavClick("/crm-reports")}
+                  aria-current={isActive("/crm-reports") ? "page" : undefined}
+                  className={`${isActive("/crm-reports")
+                    ? "border-[#01728e] bg-[#01728e]/10 text-[#01728e] dark:bg-[#01728e]/20 dark:text-[#5aa8ba]"
+                    : "border-transparent"} flex items-center gap-3 rounded-md border-l-2 px-4 py-2.5 text-sm transition-colors hover:bg-cyan-600/10`}
+                >
+                  <BsBarChart className="text-lg" />
+                  {t("reports", { defaultValue: "Reports" })}
+                </Link>
+              </li>
+            )}
             {((hasPermission(PERMISSIONS.readClient) || hasPermission(PERMISSIONS.readLead) || hasPermission(PERMISSIONS.readDeal)) && (hasFeature(FEATURES.CRM)) && !auth.isAdmin) && <li>
               <Link
                 href="/clients"

@@ -82,6 +82,7 @@ class QuotationModel(BaseDocument):
     rejectedAt: Optional[datetime] = None
     viewedAt: Optional[datetime] = None
     sentAt: Optional[datetime] = None
+    firstSentAt: Optional[datetime] = None
 
     # ── Content ───────────────────────────────────────────────────────────────
     termsAndConditions: Optional[str] = Field(None, max_length=5000)
@@ -119,6 +120,7 @@ class QuotationModel(BaseDocument):
         name = "quotations"
         use_state_management = True
         indexes = [
+            IndexModel([("companyId", 1), ("deletedAt", 1)], name="quotation_company_live"),
             IndexModel([("quoteId", 1)], unique=True, name="unique_quote_id"),
             IndexModel([("customerEmailHash", 1)], name="email_hash_idx"),
             IndexModel([("customerPhoneHash", 1)], name="phone_hash_idx"),

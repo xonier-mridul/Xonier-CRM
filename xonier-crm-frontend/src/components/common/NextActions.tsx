@@ -4,9 +4,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "react-toastify";
 import api from "@/src/lib/axios";
 import CompanyService from "@/src/services/company.service";
+import SalesActivityLog from "./SalesActivityLog";
 
 type EntityType = "lead" | "deal";
 type Owner = { id: string; name: string };
+type DemoOutcome = "conducted" | "cancelled" | "no_show";
+const outcomes: Record<DemoOutcome, string> = { conducted: "Conducted", cancelled: "Cancelled", no_show: "No-show" };
 type Action = {
   id: string;
   kind: string;
@@ -14,6 +17,7 @@ type Action = {
   dueAt: string;
   ownerName: string;
   completedAt: string | null;
+  demoOutcome?: DemoOutcome | null;
 };
 
 function apiErrorMessage(error: unknown, fallback: string): string {
@@ -105,6 +109,7 @@ export default function NextActions({ entityType, entityId, canEdit, defaultOwne
       if (typeof window !== "undefined") {
         window.dispatchEvent(new CustomEvent("xonier:notifications-updated"));
       }
+      window.dispatchEvent(new Event("xonier:next-actions-updated"));
       onActionCreated?.();
       await load();
     } catch (error) {
@@ -114,16 +119,17 @@ export default function NextActions({ entityType, entityId, canEdit, defaultOwne
     }
   };
 
-  const complete = async (actionId: string) => {
+  const complete = async (actionId: string, outcome?: DemoOutcome) => {
     setBusy(true);
     setError("");
     try {
-      await api.patch(`${base}/${actionId}/complete`);
+      await api.patch(`${base}/${actionId}/complete`, undefined, { params: { outcome } });
+      window.dispatchEvent(new Event("xonier:next-actions-updated"));
       await load();
       setPromptNext(true);
       requestAnimationFrame(() => titleRef.current?.focus());
-    } catch {
-      setError("Could not complete this action.");
+    } catch (error) {
+      setError(apiErrorMessage(error, "Could not complete this action."));
     } finally {
       setBusy(false);
     }
@@ -142,7 +148,7 @@ export default function NextActions({ entityType, entityId, canEdit, defaultOwne
         <form onSubmit={create} className="mb-5 grid gap-3 md:grid-cols-2">
           <label className="text-sm">Type
             <select aria-label="Action type" value={kind} onChange={(event) => setKind(event.target.value)} className="mt-1 w-full rounded border p-2 dark:bg-gray-700">
-              {(["call", "email", "meeting", "task", "whatsapp", "other"] as const).map((value) => <option key={value} value={value}>{value}</option>)}
+              {(["call", "email", "meeting", "demo", "task", "whatsapp", "other"] as const).map((value) => <option key={value} value={value}>{value}</option>)}
             </select>
           </label>
           <label className="text-sm">Owner
@@ -166,13 +172,29 @@ export default function NextActions({ entityType, entityId, canEdit, defaultOwne
         {pending.length === 0 && <p className="text-sm text-gray-500">No pending actions.</p>}
         {pending.map((action) => {
           const overdue = new Date(action.dueAt).getTime() < Date.now();
+          const canRecordAttendance = Date.parse(action.dueAt) <= Date.now();
           return <div key={action.id} className="flex flex-wrap items-center justify-between gap-2 rounded border border-gray-200 p-3 dark:border-gray-700">
             <div><p className="font-medium">{action.title}</p><p className="text-sm text-gray-500">{action.kind} · {action.ownerName} · {timezone ? formatDueDate(action.dueAt, timezone) : "Loading…"}</p></div>
-            <div className="flex items-center gap-2">{overdue && <span className="text-sm font-semibold text-red-600">Overdue</span>}{canEdit && <button type="button" disabled={busy} onClick={() => void complete(action.id)} className="rounded border px-3 py-1 text-sm">Complete</button>}</div>
+            <div className="flex flex-wrap items-center gap-2">
+              {overdue && <span className="text-sm font-semibold text-red-600">Overdue</span>}
+              {canEdit && (action.kind === "demo" ? (
+                <select aria-label={`Record demo outcome for ${action.title}`} value="" disabled={busy} onChange={(event) => {
+                  if (event.target.value) void complete(action.id, event.target.value as DemoOutcome);
+                }} className="rounded border px-3 py-1 text-sm dark:bg-gray-700">
+                  <option value="">Record outcome</option>
+                  <option value="conducted" disabled={!canRecordAttendance}>Conducted</option>
+                  <option value="no_show" disabled={!canRecordAttendance}>No-show</option>
+                  <option value="cancelled">Cancelled</option>
+                </select>
+              ) : (
+                <button type="button" disabled={busy} onClick={() => void complete(action.id)} className="rounded border px-3 py-1 text-sm">Complete</button>
+              ))}
+            </div>
           </div>;
         })}
       </div>
-      {completed.length > 0 && <details className="mt-4 text-sm"><summary>Completed ({completed.length})</summary><ul className="mt-2 space-y-1">{completed.map((action) => <li key={action.id}>{action.title} · {action.ownerName}</li>)}</ul></details>}
+      {completed.length > 0 && <details className="mt-4 text-sm"><summary>Completed ({completed.length})</summary><ul className="mt-2 space-y-1">{completed.map((action) => <li key={action.id}>{action.title} · {action.ownerName}{action.demoOutcome && ` · ${outcomes[action.demoOutcome]}`}</li>)}</ul></details>}
+      {canEdit && <SalesActivityLog key={base} base={base} />}
     </section>
   );
 }

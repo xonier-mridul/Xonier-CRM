@@ -1,10 +1,16 @@
+from hashlib import sha256
+from uuid import UUID
+
 from datetime import datetime, timezone
 from typing import Literal
 
 from beanie import PydanticObjectId
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Body, Depends, Query, Request
+from pymongo import ReturnDocument
+from pymongo.errors import DuplicateKeyError
 from pydantic import BaseModel, Field, field_validator
 
+from app.core.tenant import current_company
 from app.utils.record_visibility import live_deal_filter, live_lead_filter
 from app.utils.timezone_utils import resolve_timezone
 from app.utils.validate_admin import validate_admin, validate_company_admin
@@ -41,7 +47,7 @@ dependencies = Dependencies()
 
 
 class NextActionInput(BaseModel):
-    kind: Literal["call", "email", "meeting", "task", "whatsapp", "other"]
+    kind: Literal["call", "email", "meeting", "demo", "task", "whatsapp", "other"]
     title: str = Field(min_length=1, max_length=200)
     dueAt: datetime | None = None
     localDueAt: datetime | None = None
@@ -86,14 +92,17 @@ def object_id(value: str) -> PydanticObjectId:
     return PydanticObjectId(value)
 
 
-async def require_record(request: Request, entity_type: str, entity_id: str, write: bool = False):
+async def require_record(request: Request, entity_type: str, entity_id: str, write: bool = False, company_id=None):
     if entity_type not in ("lead", "deal"):
         raise AppException(400, "Unsupported commercial record")
     await dependencies.permissions([f"{entity_type}:{'update' if write else 'read'}"])(request)
     record_id = object_id(entity_id)
     model = LeadsModel if entity_type == "lead" else DealModel
     visibility = live_lead_filter if entity_type == "lead" else live_deal_filter
-    record = await model.find_one(visibility({"_id": record_id}))
+    query = {"_id": record_id}
+    if company_id is not None:
+        query["companyId"] = company_id
+    record = await model.find_one(visibility(query))
     if not record:
         raise AppException(404, "Commercial record not found")
     if entity_type == "lead":
@@ -116,8 +125,58 @@ def output(action: NextActionModel, owner: UserModel | None = None) -> dict:
         "ownerId": str(action.ownerId),
         "ownerName": " ".join(filter(None, [owner.firstName, owner.lastName])) if owner else "",
         "completedAt": iso_utc(action.completedAt),
-        "createdAt": iso_utc(action.createdAt),
+        "createdAt": iso_utc(action.createdAt), "demoOutcome": action.demoOutcome,
     }
+
+
+class AttentionThresholdInput(BaseModel):
+    thresholds: dict[str, int]
+
+    @field_validator("thresholds")
+    @classmethod
+    def valid_thresholds(cls, value):
+        if len(value) > 100 or any(days < 1 or days > 365 for days in value.values()):
+            raise ValueError("Stage thresholds must be between 1 and 365 days")
+        return value
+
+
+@router.get("/deal-attention", dependencies=[
+    Depends(dependencies.authorized), Depends(dependencies.company_active),
+    Depends(dependencies.company_context), Depends(dependencies.feature_access(FEATURE.CRM)),
+    Depends(dependencies.permissions(["deal:read"])),
+])
+async def deal_attention(request: Request, scope: Literal["mine", "all"] = "all"):
+    from app.services.deal_attention_service import deals_needing_attention
+    result = await deals_needing_attention(request.state.user, scope)
+    try:
+        await dependencies.permissions(["deal:update"])(request)
+        result["summary"]["canEdit"] = True
+    except AppException as exc:
+        if exc.status_code != 403:
+            raise
+        result["summary"]["canEdit"] = False
+    result["summary"]["canConfigure"] = result["summary"]["canConfigure"] and result["summary"]["canEdit"]
+    return result
+
+
+@router.put("/deal-attention/settings", dependencies=[
+    Depends(dependencies.authorized), Depends(dependencies.company_active),
+    Depends(dependencies.company_context), Depends(dependencies.feature_access(FEATURE.CRM)),
+    Depends(dependencies.permissions(["deal:update"])),
+])
+async def attention_settings(request: Request, payload: AttentionThresholdInput):
+    from app.services.deal_stage_service import DealStageService
+    if not (validate_admin(request.state.user["userRole"]) or validate_company_admin(request.state.user["userRole"])):
+        raise AppException(403, "Only company administrators can configure stage thresholds")
+    stages = await DealStageService().list()
+    allowed = {stage["key"] for stage in stages if stage.get("type") != "final"}
+    if set(payload.thresholds) - allowed:
+        raise AppException(422, "Select an active deal stage")
+    await CompanyModel.get_pymongo_collection().update_one(
+        {"_id": PydanticObjectId(request.state.user["companyId"])},
+        {"$set": {"dealAttentionThresholds": payload.thresholds}},
+    )
+    return {"success": True}
 
 
 @router.get(
@@ -558,11 +617,79 @@ async def log_lead_interaction(request: Request, entity_id: str, payload: LeadIn
     return {"data": {"id": str(created.id)}}
 
 
+class ProposalShareInput(BaseModel):
+    type: Literal["proposal_shared"]
+    requestId: UUID
+    document: str = Field(min_length=2, max_length=200)
+    channel: Literal["email", "whatsapp", "linkedin", "in_person", "other"]
+
+    @field_validator("document", mode="before")
+    @classmethod
+    def trim_document(cls, value):
+        return value.strip() if isinstance(value, str) else value
+
+
+class SalesChallengeInput(BaseModel):
+    type: Literal["challenge"]
+    requestId: UUID
+    category: Literal["Budget", "Timing", "Decision maker", "Competition", "Requirements", "Other"]
+    summary: str = Field(min_length=2, max_length=1000)
+
+    @field_validator("summary", mode="before")
+    @classmethod
+    def trim_summary(cls, value):
+        return value.strip() if isinstance(value, str) else value
+
+
+@router.post("/{entity_type}/{entity_id}/report-event", status_code=201, dependencies=[
+    Depends(dependencies.authorized), Depends(dependencies.company_active),
+    Depends(dependencies.company_context), Depends(dependencies.feature_access(FEATURE.CRM)),
+])
+async def record_sales_event(
+    request: Request, entity_type: str, entity_id: str,
+    payload: ProposalShareInput | SalesChallengeInput = Body(discriminator="type"),
+):
+    company = current_company.get()
+    if not company:
+        raise AppException(403, "Select a company to log activity")
+    company_id = object_id(company)
+    record_id = await require_record(request, entity_type, entity_id, write=True, company_id=company_id)
+    actor = object_id(str(request.state.user["_id"]))
+    metadata = {"reportEvent": payload.type}
+    if isinstance(payload, ProposalShareInput):
+        metadata.update({"document": payload.document, "channel": payload.channel})
+        title, description = "Proposal shared", payload.document
+    else:
+        metadata["category"] = payload.category
+        title, description = "Sales challenge logged", payload.summary
+
+    # A repeated submission of the same event is safe across concurrent requests.
+    event_id = object_id(sha256(
+        f"{company_id}:{actor}:{entity_type}:{record_id}:{payload.requestId}".encode()
+    ).hexdigest()[:24])
+    event = ActivityModel(
+        id=event_id, companyId=company_id, userId=actor, entityType=entity_type, entityId=record_id,
+        action=ACTIVITY_ACTION.UPDATED, title=title, description=description, metadata=metadata,
+    )
+    try:
+        await event.insert()
+    except DuplicateKeyError:
+        previous = await ActivityModel.get_pymongo_collection().find_one({
+            "_id": event_id, "companyId": company_id, "entityType": entity_type, "entityId": record_id,
+        }, {"metadata": 1, "description": 1})
+        if not previous or previous["metadata"] != metadata or previous["description"] != description:
+            raise AppException(409, "This activity was already submitted with different details")
+    return {"data": {"id": str(event_id)}}
+
+
 @router.post("/{entity_type}/{entity_id}", status_code=201, dependencies=[Depends(dependencies.authorized), Depends(dependencies.company_active), Depends(dependencies.company_context), Depends(dependencies.feature_access(FEATURE.CRM))])
 async def create_action(request: Request, entity_type: str, entity_id: str, payload: NextActionInput):
-    record_id = await require_record(request, entity_type, entity_id, write=True)
+    company = current_company.get()
+    if not company:
+        raise AppException(403, "Select a company to schedule this action")
+    company_id = object_id(company)
+    record_id = await require_record(request, entity_type, entity_id, write=True, company_id=company_id)
     owner_id = object_id(payload.ownerId)
-    company_id = PydanticObjectId(request.state.user["companyId"])
     owner = await UserModel.find_one({
         "_id": owner_id,
         "companyId": company_id,
@@ -652,13 +779,36 @@ async def create_action(request: Request, entity_type: str, entity_id: str, payl
 
 
 @router.patch("/{entity_type}/{entity_id}/{action_id}/complete", dependencies=[Depends(dependencies.authorized), Depends(dependencies.company_active), Depends(dependencies.company_context), Depends(dependencies.feature_access(FEATURE.CRM))])
-async def complete_action(request: Request, entity_type: str, entity_id: str, action_id: str):
-    record_id = await require_record(request, entity_type, entity_id, write=True)
-    action = await NextActionModel.find_one({"_id": object_id(action_id), "entityType": entity_type, "entityId": record_id})
+async def complete_action(
+    request: Request, entity_type: str, entity_id: str, action_id: str,
+    outcome: Literal["conducted", "cancelled", "no_show"] | None = None,
+):
+    company = current_company.get()
+    if not company:
+        raise AppException(403, "Select a company to complete this action")
+    company_id = object_id(company)
+    record_id = await require_record(request, entity_type, entity_id, write=True, company_id=company_id)
+    query = {"_id": object_id(action_id), "companyId": company_id, "entityType": entity_type, "entityId": record_id}
+    action = await NextActionModel.find_one(query)
     if not action:
         raise AppException(404, "Next action not found")
-    if action.completedAt is None:
-        action.completedAt = datetime.now(timezone.utc)
-        action.updatedAt = action.completedAt
-        await action.save()
+    if (action.kind == "demo") != (outcome is not None):
+        raise AppException(422, "Select an outcome for demos only")
+    now = datetime.now(timezone.utc)
+    if outcome in ("conducted", "no_show") and action.dueAt.replace(tzinfo=action.dueAt.tzinfo or timezone.utc) > now:
+        raise AppException(422, "Log the demo outcome at or after the scheduled time")
+    fields = {"completedAt": now, "updatedAt": now}
+    if outcome:
+        fields["demoOutcome"] = outcome
+    updated = await NextActionModel.get_pymongo_collection().find_one_and_update(
+        {**query, "completedAt": None}, {"$set": fields}, return_document=ReturnDocument.AFTER,
+    )
+    if updated is None:
+        action = await NextActionModel.find_one(query)
+        if not action:
+            raise AppException(404, "Next action not found")
+        if outcome and outcome != action.demoOutcome:
+            raise AppException(409, "A demo outcome is already recorded")
+    else:
+        action = NextActionModel.model_validate(updated)
     return {"data": output(action)}
