@@ -47,7 +47,89 @@ interface ValidationError {
 
 const ITEMS_PER_PAGE = 20;
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const PHONE_REGEX = /^\+?[0-9\s\-().]{7,20}$/;
+const CLEAN_PHONE_REGEX = /^\+?[0-9]{7,20}$/;
+
+const INDUSTRY_ALIASES: Record<string, string> = {
+  tech: "technologies",
+  technology: "technologies",
+  it: "technologies",
+  software: "technologies",
+  saas: "technologies",
+  "information_technology": "technologies",
+  health: "healthcare",
+  medical: "healthcare",
+  pharma: "healthcare",
+  banking: "finance",
+  fintech: "finance",
+  financial: "finance",
+  financial_services: "finance",
+  edtech: "education",
+  ecommerce: "retail",
+  e_commerce: "retail",
+  property: "real_estate",
+  realestate: "real_estate",
+};
+
+const normalizeToken = (val: string): string =>
+  val
+    .trim()
+    .toLowerCase()
+    .replace(/[\s\-/&]+/g, "_")
+    .replace(/_+/g, "_")
+    .replace(/^_|_$/g, "");
+
+const normalizePhone = (raw: string): string => {
+  const cleaned = raw
+    .replace(/[\u00a0\u200b-\u200f\u202a-\u202e]/g, "")
+    .trim();
+  if (!cleaned) return "";
+  const hasLeadingPlus = cleaned.startsWith("+");
+  const stripped = cleaned.replace(/[\s\-().–—+]/g, "");
+  return hasLeadingPlus ? `+${stripped}` : stripped;
+};
+
+const normalizeSelectValue = (
+  fieldKey: string,
+  rawVal: string,
+  options?: { label: string; value: string }[]
+): string => {
+  const trimmed = rawVal.trim();
+  if (!trimmed || !options?.length) return trimmed;
+
+  const lower = trimmed.toLowerCase();
+  const token = normalizeToken(trimmed);
+
+  // 1. Exact value match
+  const exact = options.find((o) => o.value === trimmed);
+  if (exact) return exact.value;
+
+  // 2. Case-insensitive value or label match
+  const byLower = options.find(
+    (o) => o.value.toLowerCase() === lower || o.label?.toLowerCase() === lower
+  );
+  if (byLower) return byLower.value;
+
+  // 3. Normalized token match (e.g. "Real Estate" -> "real_estate", "Follow Up" -> custom stage key)
+  const byToken = options.find(
+    (o) =>
+      normalizeToken(o.value) === token ||
+      (o.label ? normalizeToken(o.label) === token : false)
+  );
+  if (byToken) return byToken.value;
+
+  // 4. Industry aliases & fallback to "other"
+  if (fieldKey === "industry") {
+    const aliasTarget = INDUSTRY_ALIASES[token];
+    if (aliasTarget) {
+      const aliasOpt = options.find((o) => o.value === aliasTarget);
+      if (aliasOpt) return aliasOpt.value;
+    }
+    const otherOpt = options.find((o) => o.value.toLowerCase() === "other");
+    if (otherOpt) return otherOpt.value;
+  }
+
+  return trimmed;
+};
 
 // ─── Helper: convert UserForm fields → AppFieldDef[] ─────────────────────────
 
@@ -217,10 +299,10 @@ const BulkLeadUpload = (): JSX.Element => {
         errors.push({ row: rowNumber, field: "email", message: "Invalid email format" });
       }
 
-      const phoneValue = String(lead["phone"] ?? "").trim();
+      const phoneValue = normalizePhone(String(lead["phone"] ?? ""));
       if (phoneValue !== "") {
-        if (!PHONE_REGEX.test(phoneValue))
-          errors.push({ row: rowNumber, field: "phone", message: "Phone must contain only numbers (optionally starting with +)" });
+        if (!CLEAN_PHONE_REGEX.test(phoneValue))
+          errors.push({ row: rowNumber, field: "phone", message: "Phone must contain 7–20 digits (optionally starting with +)" });
       }
 
       if (!userFormData?.selectedFormFields) return;
@@ -245,8 +327,10 @@ const BulkLeadUpload = (): JSX.Element => {
             case "select":
               if (field.options && !isOptional && field.key !== "source") {
                 const valid = field.options.map((o) => o.value);
-                if (!valid.includes(String(value)))
-                  errors.push({ row: rowNumber, field: field.key, message: `Must be one of: ${valid.join(", ")}` });
+                if (!valid.includes(String(value))) {
+                  const readable = field.options.map((o) => o.label || o.value);
+                  errors.push({ row: rowNumber, field: field.key, message: `Must be one of: ${readable.join(", ")}` });
+                }
               }
               break;
             case "text":
@@ -314,10 +398,25 @@ const BulkLeadUpload = (): JSX.Element => {
     rows: Record<string, string>[],
     mapping: GenericFieldMapping
   ): ParsedLead[] => {
+    const fieldMap = new Map(
+      (userFormData?.selectedFormFields ?? []).map((f) => [f.key, f])
+    );
+
     return rows.map((rawRow) => {
       const lead: ParsedLead = {};
       for (const [appKey, csvCol] of Object.entries(mapping)) {
-        if (csvCol) lead[appKey] = rawRow[csvCol] ?? "";
+        if (!csvCol) continue;
+        const rawVal = String(rawRow[csvCol] ?? "").trim();
+        if (appKey === "phone") {
+          lead[appKey] = normalizePhone(rawVal);
+        } else {
+          const fieldDef = fieldMap.get(appKey);
+          if (fieldDef?.type === "select" && fieldDef.options?.length && appKey !== "source") {
+            lead[appKey] = normalizeSelectValue(appKey, rawVal, fieldDef.options);
+          } else {
+            lead[appKey] = rawVal;
+          }
+        }
       }
       return lead;
     });
