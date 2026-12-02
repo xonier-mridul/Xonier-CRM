@@ -21,7 +21,7 @@ import Papa from "papaparse";
 import { FaUpload, FaFileCsv, FaTrash, FaCheck } from "react-icons/fa";
 import { HiDownload } from "react-icons/hi";
 import { FiUpload } from "react-icons/fi";
-import { Tag, AlertCircle, X } from "lucide-react";
+import { Tag, AlertCircle, X, Pencil, Check, Filter } from "lucide-react";
 import { CiSearch } from "react-icons/ci";
 import { MdOutlineKeyboardArrowDown } from "react-icons/md";
 import { useRouter } from "next/navigation";
@@ -49,13 +49,18 @@ const ITEMS_PER_PAGE = 20;
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const CLEAN_PHONE_REGEX = /^\+?[0-9]{7,20}$/;
 
+const EMPTY_PLACEHOLDERS = new Set([
+  "", "-", "--", "—", "na", "n/a", "none", "null", "nil", "undefined",
+  "not available", "not_available", "0", "0000000000",
+]);
+
 const INDUSTRY_ALIASES: Record<string, string> = {
   tech: "technologies",
   technology: "technologies",
   it: "technologies",
   software: "technologies",
   saas: "technologies",
-  "information_technology": "technologies",
+  information_technology: "technologies",
   health: "healthcare",
   medical: "healthcare",
   pharma: "healthcare",
@@ -70,6 +75,54 @@ const INDUSTRY_ALIASES: Record<string, string> = {
   realestate: "real_estate",
 };
 
+const STATUS_SYNONYM_GROUPS: { inputs: string[]; targets: string[]; fallbackFirst?: boolean }[] = [
+  {
+    inputs: [
+      "new", "fresh", "open", "created", "lead", "raw", "uncontacted",
+      "pending", "active", "untouched", "todo", "prospect", "prospecting",
+      "enquiry", "inquiry", "complete", "completed",
+    ],
+    targets: ["new", "prospecting", "prospect", "open", "fresh"],
+    fallbackFirst: true,
+  },
+  {
+    inputs: ["contacted", "called", "attempted", "reached", "connected", "ringing", "inprogress", "working"],
+    targets: ["contacted", "followup"],
+  },
+  {
+    inputs: ["qualified", "interested", "warm", "hot", "sql", "mql"],
+    targets: ["qualified", "opportunity"],
+  },
+  {
+    inputs: ["meeting", "meetingscheduled", "demo", "demoscheduled", "appointment", "callscheduled"],
+    targets: ["meeting", "qualified"],
+  },
+  {
+    inputs: ["opportunity", "discovery"],
+    targets: ["opportunity", "qualified"],
+  },
+  {
+    inputs: ["proposal", "proposalsent", "quote", "quoted", "quotation"],
+    targets: ["proposal"],
+  },
+  {
+    inputs: ["negotiation", "negotiating", "innegotiation", "review"],
+    targets: ["negotiation", "proposal"],
+  },
+  {
+    inputs: ["followup", "followingup", "callback"],
+    targets: ["followup", "contacted"],
+  },
+  {
+    inputs: ["won", "closedwon", "close", "closed", "converted", "deal", "customer"],
+    targets: ["won", "closedwon", "close", "closed"],
+  },
+  {
+    inputs: ["lost", "closedlost", "dead", "junk", "disqualified", "rejected", "notinterested", "unqualified", "cold"],
+    targets: ["lost", "closedlost", "close"],
+  },
+];
+
 const normalizeToken = (val: string): string =>
   val
     .trim()
@@ -78,14 +131,57 @@ const normalizeToken = (val: string): string =>
     .replace(/_+/g, "_")
     .replace(/^_|_$/g, "");
 
-const normalizePhone = (raw: string): string => {
-  const cleaned = raw
-    .replace(/[\u00a0\u200b-\u200f\u202a-\u202e]/g, "")
+const compactAlnum = (val: string): string =>
+  val.toLowerCase().replace(/[^a-z0-9]/g, "");
+
+const expandScientific = (s: string): string => {
+  const m = s.match(/^([+-]?)(\d+)(?:\.(\d+))?[eE]\+(\d+)$/);
+  if (!m) return s;
+  const [, sign, intPart, fracPart = "", expStr] = m;
+  const exp = parseInt(expStr, 10);
+  if (isNaN(exp) || exp > 30) return s;
+  const combined = intPart + fracPart;
+  const zerosNeeded = exp - fracPart.length;
+  const digits = zerosNeeded >= 0
+    ? combined + "0".repeat(zerosNeeded)
+    : combined.slice(0, combined.length + zerosNeeded);
+  return sign === "+" ? `+${digits}` : digits;
+};
+
+const cleanSinglePhone = (candidate: string): string => {
+  let c = candidate
+    .replace(/[\u00a0\u200b-\u200f\u202a-\u202e\ufeff]/g, "")
     .trim();
-  if (!cleaned) return "";
-  const hasLeadingPlus = cleaned.startsWith("+");
-  const stripped = cleaned.replace(/[\s\-().–—+]/g, "");
-  return hasLeadingPlus ? `+${stripped}` : stripped;
+  // Strip Excel formula wrapper like ="9876543210" or leading apostrophe '+91...
+  c = c.replace(/^=\s*"(.*)"$/, "$1").replace(/^['"]+|['"]+$/g, "").trim();
+  // Strip Meta Lead Ads / CRM prefixes like p:+91..., tel:+91..., ph:, mob:, wa:
+  c = c.replace(/^(?:p|tel|phone|ph|mob|mobile|whatsapp|wa)\s*:\s*/i, "").trim();
+  // Strip trailing extension like "ext 123", "ext. 12", "x99"
+  c = c.replace(/\s*(?:ext\.?|extension|x)\s*\d+$/i, "").trim();
+  if (!c || EMPTY_PLACEHOLDERS.has(c.toLowerCase())) return "";
+
+  // Expand Excel scientific notation e.g. 9.1987654321E+11
+  c = expandScientific(c);
+
+  const hasLeadingPlus = c.startsWith("+");
+  const digitsOnly = c.replace(/\D/g, "");
+  if (!digitsOnly || /^0+$/.test(digitsOnly)) return "";
+  return hasLeadingPlus ? `+${digitsOnly}` : digitsOnly;
+};
+
+const normalizePhone = (raw: string): string => {
+  const base = raw
+    .replace(/[\u00a0\u200b-\u200f\u202a-\u202e\ufeff]/g, "")
+    .trim();
+  if (!base || EMPTY_PLACEHOLDERS.has(base.toLowerCase())) return "";
+
+  // Split if cell contains multiple phone numbers separated by /, comma, ;, |, newline, or "or"
+  const parts = base.split(/\s*(?:\/|,|;|\||\n|\bor\b)\s*/i).filter(Boolean);
+  const cleanedParts = parts.map(cleanSinglePhone).filter(Boolean);
+  if (cleanedParts.length === 0) return "";
+
+  const firstValid = cleanedParts.find((p) => CLEAN_PHONE_REGEX.test(p));
+  return firstValid ?? cleanedParts[0];
 };
 
 const normalizeSelectValue = (
@@ -93,11 +189,20 @@ const normalizeSelectValue = (
   rawVal: string,
   options?: { label: string; value: string }[]
 ): string => {
-  const trimmed = rawVal.trim();
-  if (!trimmed || !options?.length) return trimmed;
+  const trimmed = rawVal
+    .replace(/[\u00a0\u200b-\u200f\u202a-\u202e\ufeff]/g, "")
+    .replace(/^['"]+|['"]+$/g, "")
+    .trim();
+
+  if (!options?.length) return trimmed;
+
+  if (!trimmed || EMPTY_PLACEHOLDERS.has(trimmed.toLowerCase())) {
+    return fieldKey === "status" ? options[0].value : "";
+  }
 
   const lower = trimmed.toLowerCase();
   const token = normalizeToken(trimmed);
+  const compact = compactAlnum(trimmed);
 
   // 1. Exact value match
   const exact = options.find((o) => o.value === trimmed);
@@ -109,17 +214,34 @@ const normalizeSelectValue = (
   );
   if (byLower) return byLower.value;
 
-  // 3. Normalized token match (e.g. "Real Estate" -> "real_estate", "Follow Up" -> custom stage key)
+  // 3. Normalized token or compact alphanumeric match (e.g. "Follow Up" -> "Followup", "Real Estate" -> "real_estate")
   const byToken = options.find(
     (o) =>
       normalizeToken(o.value) === token ||
-      (o.label ? normalizeToken(o.label) === token : false)
+      (o.label ? normalizeToken(o.label) === token : false) ||
+      compactAlnum(o.value) === compact ||
+      (o.label ? compactAlnum(o.label) === compact : false)
   );
   if (byToken) return byToken.value;
 
-  // 4. Industry aliases & fallback to "other"
+  // 4. Status synonym groups (e.g. "New" / "Created" / "Open" -> "Prospecting" or initial stage)
+  if (fieldKey === "status") {
+    for (const group of STATUS_SYNONYM_GROUPS) {
+      if (group.inputs.includes(compact)) {
+        const matched = options.find(
+          (o) =>
+            group.targets.includes(compactAlnum(o.value)) ||
+            (o.label ? group.targets.includes(compactAlnum(o.label)) : false)
+        );
+        if (matched) return matched.value;
+        if (group.fallbackFirst) return options[0].value;
+      }
+    }
+  }
+
+  // 5. Industry aliases & fallback to "other"
   if (fieldKey === "industry") {
-    const aliasTarget = INDUSTRY_ALIASES[token];
+    const aliasTarget = INDUSTRY_ALIASES[token] || INDUSTRY_ALIASES[compact];
     if (aliasTarget) {
       const aliasOpt = options.find((o) => o.value === aliasTarget);
       if (aliasOpt) return aliasOpt.value;
@@ -195,15 +317,45 @@ const BulkLeadUpload = (): JSX.Element => {
   const [openAgentDropdown, setOpenAgentDropdown] = useState(false);
   const agentDropdownRef = useRef<HTMLDivElement>(null);
 
-  // ── UI ──
+  // ── UI & Inline Editing ──
   const [dataTag, setDataTag] = useState<string>("");
   const [hoveredRow, setHoveredRow] = useState<number | null>(null);
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [isUploading, setIsUploading] = useState<boolean>(false);
+  const [showOnlyInvalid, setShowOnlyInvalid] = useState<boolean>(false);
+  const [editingRowIdx, setEditingRowIdx] = useState<number | null>(null);
+  const [rowDraft, setRowDraft] = useState<ParsedLead>({});
+  const [editingCell, setEditingCell] = useState<{ row: number; field: string } | null>(null);
+  const [cellDraft, setCellDraft] = useState<string>("");
+  const [bulkFixValues, setBulkFixValues] = useState<Record<string, string>>({});
 
   // ── Derived ──
-  const totalPages = Math.ceil(parsedData.length / ITEMS_PER_PAGE);
-  const invalidCount = new Set(validationErrors.map((e) => e.row)).size;
+  const invalidRowNumbers = useMemo(
+    () => new Set(validationErrors.map((e) => e.row)),
+    [validationErrors]
+  );
+  const invalidCount = invalidRowNumbers.size;
+
+  const fieldMap = useMemo(
+    () => new Map((userFormData?.selectedFormFields ?? []).map((f) => [f.key, f])),
+    [userFormData]
+  );
+
+  // Auto-exit "show only invalid" once all errors are fixed
+  useEffect(() => {
+    if (invalidCount === 0 && showOnlyInvalid) {
+      setShowOnlyInvalid(false);
+      setCurrentPage(1);
+    }
+  }, [invalidCount, showOnlyInvalid]);
+
+  const filteredIndexedRows = useMemo(() => {
+    const all = parsedData.map((lead, globalIdx) => ({ lead, globalIdx }));
+    if (!showOnlyInvalid) return all;
+    return all.filter(({ globalIdx }) => invalidRowNumbers.has(globalIdx + 2));
+  }, [parsedData, showOnlyInvalid, invalidRowNumbers]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredIndexedRows.length / ITEMS_PER_PAGE));
 
   /** AppFieldDef[] derived from fetched form config */
   const leadAppFields = useMemo(() => buildLeadAppFields(userFormData), [userFormData]);
@@ -271,7 +423,7 @@ const BulkLeadUpload = (): JSX.Element => {
         case "email": return "example@email.com";
         case "text": return field.key === "phone" ? "+919876543210" : `example_${field.key}`;
         case "number": return "12345";
-        case "select": return field.options?.[0]?.value || "";
+        case "select": return field.options?.[0]?.label || field.options?.[0]?.value || "";
         default: return "";
       }
     }).join(",");
@@ -362,7 +514,18 @@ const BulkLeadUpload = (): JSX.Element => {
   const parseRawXLSX = async (f: File): Promise<{ headers: string[]; rows: Record<string, string>[] }> => {
     const buf = await f.arrayBuffer();
     const wb = XLSX.read(buf, { type: "array" });
-    const rows = XLSX.utils.sheet_to_json<Record<string, string>>(wb.Sheets[wb.SheetNames[0]], { defval: "", raw: false });
+    const sheet = wb.Sheets[wb.SheetNames[0]];
+    // Preserve full digits on numeric cells that Excel formatted in scientific notation (e.g. 9.19E+11)
+    if (sheet) {
+      Object.keys(sheet).forEach((addr) => {
+        if (addr.startsWith("!")) return;
+        const cell = sheet[addr];
+        if (cell?.t === "n" && typeof cell.w === "string" && /[eE][+-]?\d+/.test(cell.w) && Number.isFinite(cell.v)) {
+          cell.w = Math.round(cell.v).toString();
+        }
+      });
+    }
+    const rows = XLSX.utils.sheet_to_json<Record<string, string>>(sheet, { defval: "", raw: false });
     return { headers: rows.length > 0 ? Object.keys(rows[0]) : [], rows };
   };
 
@@ -479,10 +642,124 @@ const BulkLeadUpload = (): JSX.Element => {
   const resetUpload = () => {
     setFile(null); setParsedData([]); setValidationErrors([]);
     setCurrentPage(1); setDataTag(""); setCsvHeaders([]); setRawRows([]);
+    setShowOnlyInvalid(false); setEditingRowIdx(null); setEditingCell(null);
+    setRowDraft({}); setBulkFixValues({});
     setFileInputKey((k) => k + 1);
   };
 
+  // ── Field normalization & display helpers for inline editing ──
+  const normalizeFieldValue = (fieldKey: string, rawVal: string): string => {
+    const trimmed = String(rawVal ?? "").trim();
+    if (fieldKey === "phone") return normalizePhone(trimmed);
+    const fieldDef = fieldMap.get(fieldKey);
+    if (fieldDef?.type === "select" && fieldDef.options?.length && fieldKey !== "source") {
+      return normalizeSelectValue(fieldKey, trimmed, fieldDef.options);
+    }
+    return trimmed;
+  };
+
+  const formatCellDisplay = (fieldKey: string, value: string | number | undefined): string => {
+    if (value === undefined || value === null) return "";
+    const str = String(value).trim();
+    if (!str) return "";
+    const fieldDef = fieldMap.get(fieldKey);
+    if (fieldDef?.type === "select" && fieldDef.options?.length) {
+      const opt = fieldDef.options.find((o) => o.value === str);
+      if (opt) return opt.label || opt.value;
+    }
+    return str;
+  };
+
+  // ── Row-level edit handlers ──
+  const startRowEdit = (globalIdx: number) => {
+    setEditingCell(null);
+    setEditingRowIdx(globalIdx);
+    setRowDraft({ ...parsedData[globalIdx] });
+  };
+
+  const cancelRowEdit = () => {
+    setEditingRowIdx(null);
+    setRowDraft({});
+  };
+
+  const saveRowEdit = (globalIdx: number) => {
+    const normalizedRow: ParsedLead = {};
+    for (const [key, val] of Object.entries(rowDraft)) {
+      normalizedRow[key] = normalizeFieldValue(key, String(val ?? ""));
+    }
+    const updated = parsedData.map((r, i) => (i === globalIdx ? normalizedRow : r));
+    setParsedData(updated);
+    const errors = validateLeadData(updated);
+    setValidationErrors(errors);
+    setEditingRowIdx(null);
+    setRowDraft({});
+    const remainingRowErrors = errors.filter((e) => e.row === globalIdx + 2);
+    if (remainingRowErrors.length === 0) {
+      toast.success(`Row ${globalIdx + 1} updated`);
+    }
+  };
+
+  // ── Single-cell click-to-edit handlers ──
+  const startCellEdit = (globalIdx: number, fieldKey: string) => {
+    if (editingRowIdx !== null) return;
+    setEditingCell({ row: globalIdx, field: fieldKey });
+    setCellDraft(String(parsedData[globalIdx]?.[fieldKey] ?? ""));
+  };
+
+  const cancelCellEdit = () => {
+    setEditingCell(null);
+    setCellDraft("");
+  };
+
+  const commitCellEdit = (globalIdx: number, fieldKey: string, nextVal?: string) => {
+    const raw = nextVal !== undefined ? nextVal : cellDraft;
+    const normalized = normalizeFieldValue(fieldKey, raw);
+    const updated = parsedData.map((r, i) =>
+      i === globalIdx ? { ...r, [fieldKey]: normalized } : r
+    );
+    setParsedData(updated);
+    setValidationErrors(validateLeadData(updated));
+    setEditingCell(null);
+    setCellDraft("");
+  };
+
+  // ── Bulk fix all invalid rows for a specific field ──
+  const invalidSelectFields = useMemo(() => {
+    const counts = new Map<string, number>();
+    validationErrors.forEach((e) => {
+      const fDef = fieldMap.get(e.field);
+      if (fDef?.type === "select" && fDef.options?.length && e.field !== "source") {
+        counts.set(e.field, (counts.get(e.field) ?? 0) + 1);
+      }
+    });
+    return Array.from(counts.entries()).map(([fieldKey, count]) => ({
+      fieldKey,
+      fieldLabel: fieldMap.get(fieldKey)?.name || fieldKey,
+      options: fieldMap.get(fieldKey)?.options || [],
+      count,
+    }));
+  }, [validationErrors, fieldMap]);
+
+  const applyBulkFixForField = (fieldKey: string) => {
+    const chosen = bulkFixValues[fieldKey];
+    if (!chosen) {
+      toast.info("Select a valid option first");
+      return;
+    }
+    const errRowsForField = new Set(
+      validationErrors.filter((e) => e.field === fieldKey).map((e) => e.row)
+    );
+    const updated = parsedData.map((r, i) =>
+      errRowsForField.has(i + 2) ? { ...r, [fieldKey]: chosen } : r
+    );
+    setParsedData(updated);
+    setValidationErrors(validateLeadData(updated));
+    toast.success(`Updated ${errRowsForField.size} row${errRowsForField.size > 1 ? "s" : ""}`);
+  };
+
   const deleteRow = (globalIdx: number) => {
+    if (editingRowIdx === globalIdx) cancelRowEdit();
+    if (editingCell?.row === globalIdx) cancelCellEdit();
     const updated = parsedData.filter((_, i) => i !== globalIdx);
     setParsedData(updated);
     const errors = validateLeadData(updated);
@@ -493,10 +770,13 @@ const BulkLeadUpload = (): JSX.Element => {
   };
 
   const deleteInvalidRows = () => {
+    cancelRowEdit();
+    cancelCellEdit();
     const bad = new Set(validationErrors.map((e) => e.row));
     const updated = parsedData.filter((_, i) => !bad.has(i + 2));
     setParsedData(updated);
     setValidationErrors(validateLeadData(updated));
+    setShowOnlyInvalid(false);
     const newTotal = Math.ceil(updated.length / ITEMS_PER_PAGE);
     setCurrentPage(Math.min(currentPage, newTotal || 1));
     if (updated.length === 0) resetUpload();
@@ -570,7 +850,7 @@ const BulkLeadUpload = (): JSX.Element => {
     } finally { setIsUploading(false); }
   };
 
-  const paginatedData = parsedData.slice(
+  const paginatedIndexedRows = filteredIndexedRows.slice(
     (currentPage - 1) * ITEMS_PER_PAGE,
     currentPage * ITEMS_PER_PAGE,
   );
@@ -824,13 +1104,18 @@ const BulkLeadUpload = (): JSX.Element => {
 
       {/* ── Validation Errors ── */}
       {validationErrors.length > 0 && (
-        <div className="bg-red-50 dark:bg-red-900/10 border border-red-200 dark:border-red-800 rounded-2xl p-4">
+        <div className="bg-red-50 dark:bg-red-900/10 border border-red-200 dark:border-red-800 rounded-2xl p-4 space-y-3">
           <div className="flex items-start gap-3">
             <AlertCircle className="text-red-500 shrink-0 mt-0.5" size={18} />
             <div className="flex-1">
-              <h3 className="font-semibold text-red-700 dark:text-red-400 text-sm mb-1.5">
-                {validationErrors.length} {t("validation_error")}{validationErrors.length > 1 ? "s" : ""}
-              </h3>
+              <div className="flex items-center justify-between gap-2 flex-wrap mb-1.5">
+                <h3 className="font-semibold text-red-700 dark:text-red-400 text-sm">
+                  {validationErrors.length} {t("validation_error")}{validationErrors.length > 1 ? "s" : ""}
+                </h3>
+                <span className="text-xs text-red-600/80 dark:text-red-300/80 bg-white/70 dark:bg-gray-900/50 border border-red-200 dark:border-red-800/60 px-2.5 py-0.5 rounded-full">
+                  ✎ Click any cell or row Edit button below to fix inline
+                </span>
+              </div>
               <div className="max-h-36 overflow-y-auto space-y-0.5">
                 {validationErrors.slice(0, 10).map((error, i) => (
                   <p key={i} className="text-xs text-red-600 dark:text-red-400">
@@ -844,6 +1129,44 @@ const BulkLeadUpload = (): JSX.Element => {
                   </p>
                 )}
               </div>
+
+              {/* Quick bulk-fix bar for select fields (e.g. status, industry, priority) */}
+              {invalidSelectFields.length > 0 && (
+                <div className="mt-3 pt-3 border-t border-red-200/80 dark:border-red-800/60 flex flex-wrap items-center gap-3">
+                  {invalidSelectFields.map(({ fieldKey, fieldLabel, options, count }) => (
+                    <div
+                      key={fieldKey}
+                      className="flex items-center gap-2 bg-white dark:bg-gray-900 border border-red-200 dark:border-red-800 rounded-xl px-3 py-1.5 shadow-xs"
+                    >
+                      <span className="text-xs font-medium text-gray-700 dark:text-gray-200">
+                        Set invalid <span className="font-semibold text-red-600 dark:text-red-400">{fieldLabel}</span> ({count}):
+                      </span>
+                      <select
+                        value={bulkFixValues[fieldKey] ?? ""}
+                        onChange={(e) =>
+                          setBulkFixValues((prev) => ({ ...prev, [fieldKey]: e.target.value }))
+                        }
+                        className="text-xs rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-gray-800 dark:text-gray-100 px-2 py-1 focus:outline-none focus:ring-2 focus:ring-cyan-500"
+                      >
+                        <option value="">Choose {fieldLabel}...</option>
+                        {options.map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {opt.label || opt.value}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        onClick={() => applyBulkFixForField(fieldKey)}
+                        disabled={!bulkFixValues[fieldKey]}
+                        className="text-xs font-semibold bg-cyan-600 hover:bg-cyan-700 disabled:bg-gray-300 dark:disabled:bg-gray-700 disabled:cursor-not-allowed text-white px-2.5 py-1 rounded-lg transition-colors"
+                      >
+                        Apply
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -877,16 +1200,36 @@ const BulkLeadUpload = (): JSX.Element => {
                 </span>
               )}
             </div>
-            {invalidCount > 0 && (
-              <button
-                type="button"
-                onClick={deleteInvalidRows}
-                className="flex items-center gap-2 text-xs font-semibold text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-900/20 hover:bg-red-100 dark:hover:bg-red-900/40 border border-red-200 dark:border-red-800 px-3 py-1.5 rounded-lg transition-all"
-              >
-                <FaTrash className="text-xs" />
-                {t("delete")} {invalidCount} {t("invalid_row")}{invalidCount > 1 ? "s" : ""}
-              </button>
-            )}
+
+            <div className="flex items-center gap-2 flex-wrap">
+              {invalidCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowOnlyInvalid((v) => !v);
+                    setCurrentPage(1);
+                  }}
+                  className={`flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg border transition-all
+                    ${showOnlyInvalid
+                      ? "bg-amber-500 text-white border-amber-500 shadow-xs"
+                      : "bg-amber-50 dark:bg-amber-900/20 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800 hover:bg-amber-100 dark:hover:bg-amber-900/40"}`}
+                >
+                  <Filter size={12} />
+                  {showOnlyInvalid ? `Showing ${invalidCount} Error Row${invalidCount > 1 ? "s" : ""} (Show All)` : `Show Only Errors (${invalidCount})`}
+                </button>
+              )}
+
+              {invalidCount > 0 && (
+                <button
+                  type="button"
+                  onClick={deleteInvalidRows}
+                  className="flex items-center gap-2 text-xs font-semibold text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-900/20 hover:bg-red-100 dark:hover:bg-red-900/40 border border-red-200 dark:border-red-800 px-3 py-1.5 rounded-lg transition-all"
+                >
+                  <FaTrash className="text-xs" />
+                  {t("delete")} {invalidCount} {t("invalid_row")}{invalidCount > 1 ? "s" : ""}
+                </button>
+              )}
+            </div>
           </div>
 
           <div className="overflow-x-auto">
@@ -898,28 +1241,33 @@ const BulkLeadUpload = (): JSX.Element => {
                   </th>
                   {Object.keys(parsedData[0] || {}).map((h) => (
                     <th key={h} className="px-4 py-3 text-left text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider whitespace-nowrap">
-                      {h}
+                      {fieldMap.get(h)?.name || h}
                     </th>
                   ))}
-                  <th className="px-4 py-3" />
+                  <th className="px-4 py-3 text-right text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider whitespace-nowrap">
+                    Actions
+                  </th>
                 </tr>
               </thead>
 
               <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
-                {paginatedData.map((lead, pageIdx) => {
-                  const globalIdx = (currentPage - 1) * ITEMS_PER_PAGE + pageIdx;
+                {paginatedIndexedRows.map(({ lead, globalIdx }) => {
                   const rowErrs = getErrorsForRow(globalIdx);
                   const isInvalid = rowErrs.length > 0;
+                  const isRowEditing = editingRowIdx === globalIdx;
                   const fieldHasError = (f: string) => rowErrs.some((e) => e.field === f);
+
                   return (
                     <tr
                       key={globalIdx}
                       onMouseEnter={() => setHoveredRow(globalIdx)}
                       onMouseLeave={() => setHoveredRow(null)}
                       className={`transition-colors relative
-                        ${isInvalid
-                          ? "bg-red-50/60 dark:bg-red-900/10 hover:bg-red-50 dark:hover:bg-red-900/20"
-                          : "hover:bg-gray-50 dark:hover:bg-gray-800/40"}`}
+                        ${isRowEditing
+                          ? "bg-cyan-50/50 dark:bg-cyan-900/15"
+                          : isInvalid
+                            ? "bg-red-50/60 dark:bg-red-900/10 hover:bg-red-50 dark:hover:bg-red-900/20"
+                            : "hover:bg-gray-50 dark:hover:bg-gray-800/40"}`}
                     >
                       <td className="px-4 py-3 relative">
                         <div className="flex items-center gap-1.5">
@@ -947,7 +1295,7 @@ const BulkLeadUpload = (): JSX.Element => {
                               </div>
                             </div>
                           )}
-                          <span className={`text-xs ${isInvalid ? "text-red-400" : "text-gray-400"}`}>
+                          <span className={`text-xs ${isInvalid ? "text-red-500 font-medium" : "text-gray-400"}`}>
                             {globalIdx + 1}
                           </span>
                         </div>
@@ -956,47 +1304,207 @@ const BulkLeadUpload = (): JSX.Element => {
                       {Object.entries(lead).map(([header, value]) => {
                         const hasErr = fieldHasError(header);
                         const errMsg = rowErrs.find((e) => e.field === header)?.message;
+                        const fieldDef = fieldMap.get(header);
+                        const isSelectField =
+                          fieldDef?.type === "select" &&
+                          Boolean(fieldDef.options?.length) &&
+                          header !== "source";
+                        const isCellEditing =
+                          !isRowEditing &&
+                          editingCell?.row === globalIdx &&
+                          editingCell?.field === header;
+
+                        // ── 1. Full-Row Edit Mode ──
+                        if (isRowEditing) {
+                          const draftVal = String(rowDraft[header] ?? "");
+                          const validVals = fieldDef?.options?.map((o) => o.value) ?? [];
+                          return (
+                            <td key={header} className="px-3 py-2 whitespace-nowrap min-w-[150px]">
+                              {isSelectField ? (
+                                <select
+                                  value={draftVal}
+                                  onChange={(e) =>
+                                    setRowDraft((prev) => ({ ...prev, [header]: e.target.value }))
+                                  }
+                                  className={`w-full px-2.5 py-1.5 text-xs rounded-lg border bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-cyan-500
+                                    ${hasErr ? "border-red-400 dark:border-red-600" : "border-gray-300 dark:border-gray-700"}`}
+                                >
+                                  <option value="">— Select —</option>
+                                  {draftVal && !validVals.includes(draftVal) && (
+                                    <option value={draftVal} disabled>
+                                      Invalid: {draftVal}
+                                    </option>
+                                  )}
+                                  {fieldDef?.options?.map((opt) => (
+                                    <option key={opt.value} value={opt.value}>
+                                      {opt.label || opt.value}
+                                    </option>
+                                  ))}
+                                </select>
+                              ) : (
+                                <input
+                                  type={fieldDef?.type === "number" ? "number" : "text"}
+                                  value={draftVal}
+                                  placeholder={fieldDef?.name || header}
+                                  onChange={(e) =>
+                                    setRowDraft((prev) => ({ ...prev, [header]: e.target.value }))
+                                  }
+                                  onKeyDown={(e) => {
+                                    if (e.key === "Enter") saveRowEdit(globalIdx);
+                                    if (e.key === "Escape") cancelRowEdit();
+                                  }}
+                                  className={`w-full px-2.5 py-1.5 text-xs rounded-lg border bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-cyan-500
+                                    ${hasErr ? "border-red-400 dark:border-red-600" : "border-gray-300 dark:border-gray-700"}`}
+                                />
+                              )}
+                            </td>
+                          );
+                        }
+
+                        // ── 2. Single-Cell Inline Edit Mode ──
+                        if (isCellEditing) {
+                          const validVals = fieldDef?.options?.map((o) => o.value) ?? [];
+                          return (
+                            <td key={header} className="px-3 py-2 whitespace-nowrap min-w-[160px]">
+                              {isSelectField ? (
+                                <select
+                                  autoFocus
+                                  value={cellDraft}
+                                  onChange={(e) => commitCellEdit(globalIdx, header, e.target.value)}
+                                  onBlur={() => cancelCellEdit()}
+                                  onKeyDown={(e) => {
+                                    if (e.key === "Escape") cancelCellEdit();
+                                  }}
+                                  className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-cyan-500 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-cyan-500"
+                                >
+                                  <option value="">— Select —</option>
+                                  {cellDraft && !validVals.includes(cellDraft) && (
+                                    <option value={cellDraft} disabled>
+                                      Invalid: {cellDraft}
+                                    </option>
+                                  )}
+                                  {fieldDef?.options?.map((opt) => (
+                                    <option key={opt.value} value={opt.value}>
+                                      {opt.label || opt.value}
+                                    </option>
+                                  ))}
+                                </select>
+                              ) : (
+                                <input
+                                  autoFocus
+                                  type={fieldDef?.type === "number" ? "number" : "text"}
+                                  value={cellDraft}
+                                  placeholder={fieldDef?.name || header}
+                                  onChange={(e) => setCellDraft(e.target.value)}
+                                  onBlur={() => commitCellEdit(globalIdx, header)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === "Enter") commitCellEdit(globalIdx, header);
+                                    if (e.key === "Escape") cancelCellEdit();
+                                  }}
+                                  className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-cyan-500 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-cyan-500"
+                                />
+                              )}
+                            </td>
+                          );
+                        }
+
+                        // ── 3. Display Mode (Click any cell to edit inline) ──
+                        const displayStr = formatCellDisplay(header, value);
 
                         return (
                           <td
                             key={header}
-                            title={errMsg}
-                            className={`px-4 py-3 whitespace-nowrap text-sm max-w-[180px] truncate
+                            title={errMsg ? `${errMsg} — Click to edit` : "Click to edit"}
+                            onClick={() => startCellEdit(globalIdx, header)}
+                            className={`px-4 py-3 whitespace-nowrap text-sm max-w-[200px] truncate cursor-pointer group/cell transition-colors
                               ${hasErr
-                                ? "text-red-600 dark:text-red-400 font-medium underline decoration-dotted"
-                                : "text-gray-700 dark:text-gray-200"}`}
+                                ? "text-red-600 dark:text-red-400 font-medium hover:bg-red-100/70 dark:hover:bg-red-900/30"
+                                : "text-gray-700 dark:text-gray-200 hover:bg-cyan-50/60 dark:hover:bg-gray-800"}`}
                           >
-                            {value !== undefined && String(value).trim() !== ""
-                              ? (
-                                <span className={hasErr ? "inline-flex items-center gap-1" : ""}>
-                                  {String(value)}
-                                  {hasErr && (
-                                    <span className="inline-flex items-center justify-center w-3.5 h-3.5 rounded-full bg-red-500 text-white text-[8px] font-bold flex-shrink-0" title={errMsg}>
-                                      ✕
-                                    </span>
-                                  )}
+                            {displayStr !== "" ? (
+                              <span className="inline-flex items-center gap-1.5 max-w-full">
+                                <span className={`truncate ${hasErr ? "underline decoration-dotted" : ""}`}>
+                                  {displayStr}
                                 </span>
-                              )
-                              : hasErr
-                                ? <span className="italic text-red-400 text-xs">{t("missing")}</span>
-                                : <span className="text-gray-300 dark:text-gray-600">—</span>
-                            }
+                                {hasErr ? (
+                                  <span
+                                    className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-red-100 dark:bg-red-900/50 text-red-600 dark:text-red-300 text-[10px] font-semibold flex-shrink-0"
+                                    title={errMsg}
+                                  >
+                                    <Pencil size={9} /> Fix
+                                  </span>
+                                ) : (
+                                  <Pencil
+                                    size={11}
+                                    className="text-gray-400 opacity-0 group-hover/cell:opacity-100 transition-opacity flex-shrink-0"
+                                  />
+                                )}
+                              </span>
+                            ) : hasErr ? (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-red-100 dark:bg-red-900/40 text-red-600 dark:text-red-300 italic text-xs">
+                                <Pencil size={10} /> {t("missing")} — edit
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 text-gray-300 dark:text-gray-600">
+                                —
+                                <Pencil
+                                  size={11}
+                                  className="text-gray-400 opacity-0 group-hover/cell:opacity-100 transition-opacity"
+                                />
+                              </span>
+                            )}
                           </td>
                         );
                       })}
 
-                      <td className="px-4 py-3">
-                        <button
-                          type="button"
-                          onClick={() => deleteRow(globalIdx)}
-                          title={t("delete_row")}
-                          className={`w-7 h-7 flex items-center justify-center rounded-lg transition-all
-                            ${isInvalid
-                              ? "bg-red-100 dark:bg-red-900/30 text-red-500 hover:bg-red-200 dark:hover:bg-red-900/60"
-                              : "bg-gray-100 dark:bg-gray-800 text-gray-400 hover:bg-red-50 dark:hover:bg-red-900/20 hover:text-red-500"}`}
-                        >
-                          <FaTrash className="text-[10px]" />
-                        </button>
+                      <td className="px-4 py-3 whitespace-nowrap">
+                        <div className="flex items-center justify-end gap-1.5">
+                          {isRowEditing ? (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => saveRowEdit(globalIdx)}
+                                title="Save row"
+                                className="w-7 h-7 flex items-center justify-center rounded-lg bg-emerald-500 hover:bg-emerald-600 text-white transition-all shadow-xs"
+                              >
+                                <Check size={13} />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={cancelRowEdit}
+                                title="Cancel"
+                                className="w-7 h-7 flex items-center justify-center rounded-lg bg-gray-200 dark:bg-gray-700 hover:bg-gray-300 dark:hover:bg-gray-600 text-gray-700 dark:text-gray-200 transition-all"
+                              >
+                                <X size={13} />
+                              </button>
+                            </>
+                          ) : (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => startRowEdit(globalIdx)}
+                                title="Edit row"
+                                className={`w-7 h-7 flex items-center justify-center rounded-lg transition-all
+                                  ${isInvalid
+                                    ? "bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300 hover:bg-amber-200 dark:hover:bg-amber-900/60"
+                                    : "bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400 hover:bg-cyan-50 dark:hover:bg-cyan-900/30 hover:text-cyan-600 dark:hover:text-cyan-400"}`}
+                              >
+                                <Pencil size={12} />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => deleteRow(globalIdx)}
+                                title={t("delete_row")}
+                                className={`w-7 h-7 flex items-center justify-center rounded-lg transition-all
+                                  ${isInvalid
+                                    ? "bg-red-100 dark:bg-red-900/30 text-red-500 hover:bg-red-200 dark:hover:bg-red-900/60"
+                                    : "bg-gray-100 dark:bg-gray-800 text-gray-400 hover:bg-red-50 dark:hover:bg-red-900/20 hover:text-red-500"}`}
+                              >
+                                <FaTrash className="text-[10px]" />
+                              </button>
+                            </>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   );
@@ -1009,14 +1517,14 @@ const BulkLeadUpload = (): JSX.Element => {
             <span className="text-sm text-gray-500 dark:text-gray-400">
               {t("showing")}{" "}
               <span className="font-medium text-gray-700 dark:text-gray-200">
-                {(currentPage - 1) * ITEMS_PER_PAGE + 1}
+                {filteredIndexedRows.length === 0 ? 0 : (currentPage - 1) * ITEMS_PER_PAGE + 1}
               </span>
               –
               <span className="font-medium text-gray-700 dark:text-gray-200">
-                {Math.min(currentPage * ITEMS_PER_PAGE, parsedData.length)}
+                {Math.min(currentPage * ITEMS_PER_PAGE, filteredIndexedRows.length)}
               </span>{" "}
               {t("of")}{" "}
-              <span className="font-medium text-gray-700 dark:text-gray-200">{parsedData.length}</span>
+              <span className="font-medium text-gray-700 dark:text-gray-200">{filteredIndexedRows.length}</span>
             </span>
 
             <div className="flex gap-1">
