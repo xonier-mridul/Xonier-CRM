@@ -31,11 +31,12 @@ import CreatedAt from "@/src/components/common/CreatedAt";
 import AddLeadsToCampaign from "./AddLeadsToCampaign";
 import Pagination from "@/src/components/common/pagination";
 import CallModal from "@/src/components/pages/lead/CallModal";
+import StatusDropdown from "@/src/components/pages/lead/StatusDropdown";
 import CallablePhone from "@/src/components/common/CallablePhone";
 import { Lead } from "@/src/types/leads/leads.types";
 import { RootState } from "@/src/store";
 import { usePermissions } from "@/src/hooks/usePermissions";
-import { PERMISSIONS } from "@/src/constants/enum";
+import { LeadEngagementStatus, PERMISSIONS } from "@/src/constants/enum";
 
 interface Props {
   campaign: ICampaign;
@@ -72,7 +73,9 @@ const ENGAGEMENT_STATUSES = [
   { label: "Connected",         value: "connected",         dot: "bg-sky-400" },
   { label: "Not Connected",     value: "not_connected",     dot: "bg-yellow-400" },
   { label: "Interested",        value: "interested",        dot: "bg-emerald-400" },
+  { label: "Follow Up",         value: "follow_up",         dot: "bg-cyan-400" },
   { label: "Meeting Scheduled", value: "meeting_scheduled", dot: "bg-violet-400" },
+  { label: "Meeting Done",      value: "meeting_completed", dot: "bg-fuchsia-400" },
   { label: "Not Interested",    value: "not_interested",    dot: "bg-rose-400" },
   { label: "Wrong Number",      value: "wrong_number",      dot: "bg-red-400" },
   { label: "Call Back",         value: "call_back",         dot: "bg-amber-400" },
@@ -154,20 +157,32 @@ const CampaignDetailView: React.FC<Props> = ({ campaign, onBack, onStatusChange 
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
-  const handleConnectStatusChange = async (leadId: string, newStatus: string) => {
+  const handleConnectStatusChange = async (
+    leadId: string,
+    newStatus: LeadEngagementStatus,
+    followUpIn?: string
+  ) => {
     if (!leadId) return;
     setUpdatingLeadId(leadId);
     setOpenDropdownId(null);
     try {
-      const res = await LeadService.updateEngagementStatus(leadId, { status: newStatus as any });
+      const res = await LeadService.updateEngagementStatus(leadId, {
+        status: newStatus,
+        ...(followUpIn ? { followUpIn } : {}),
+      });
       if (res.status === 200) {
+        const updatedFollowUpAt = res.data?.data?.followUpAt ?? null;
         toast.success("Engagement status updated");
         // Update local state to reflect change immediately without refetch
         setLeads(prev => prev.map(cl => {
           if (cl.lead?._id === leadId) {
             return {
               ...cl,
-              lead: { ...cl.lead, connectStatus: newStatus }
+              lead: {
+                ...cl.lead,
+                connectStatus: newStatus,
+                followUpAt: updatedFollowUpAt,
+              }
             };
           }
           return cl;
@@ -620,90 +635,18 @@ const CampaignDetailView: React.FC<Props> = ({ campaign, onBack, onStatusChange 
                           </div>
                         )}
                       </td>
-                      <td className="px-5 py-3 relative">
+                      <td
+                        onClick={(e) => e.stopPropagation()}
+                        className="px-5 py-3 relative"
+                      >
                         {ld?._id ? (
-                          <div className="relative" ref={openDropdownId === ld._id ? dropdownRef : null}>
-                            <button
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setOpenDropdownId(openDropdownId === ld._id ? null : ld._id!);
-                              }}
-                              disabled={updatingLeadId === ld._id || !canAccessLead}
-                              title={!canAccessLead ? "Only the assigned agent can update this lead" : undefined}
-                              className={`flex items-center justify-between w-[160px] px-3 py-1.5 rounded-lg border text-xs font-medium transition-colors ${
-                                updatingLeadId === ld._id
-                                  ? "bg-gray-50 border-gray-200 text-gray-400 dark:bg-gray-700 dark:border-gray-600"
-                                  : "bg-white border-gray-200 text-gray-700 hover:bg-gray-50 dark:bg-gray-800 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-700 shadow-sm"
-                              }`}
-                            >
-                              {updatingLeadId === ld._id ? (
-                                <span className="flex items-center gap-2">
-                                  <div className="w-3 h-3 border-2 border-cyan-500 border-t-transparent rounded-full animate-spin" />
-                                  Updating...
-                                </span>
-                              ) : (
-                                <>
-                                  <div className="flex items-center gap-2">
-                                    <div className={`w-2 h-2 rounded-full ${
-                                      ENGAGEMENT_STATUSES.find(s => s.value === (ld.connectStatus || 'not_reached'))?.dot || 'bg-gray-400'
-                                    }`} />
-                                    <span>
-                                      {ENGAGEMENT_STATUSES.find(s => s.value === (ld.connectStatus || 'not_reached'))?.label || 'Not Reached'}
-                                    </span>
-                                  </div>
-                                  <FiChevronDown />
-                                </>
-                              )}
-                            </button>
-                            {ld.connectStatus === "follow_up" && ld.followUpAt && (
-                              <span
-                                className={`mt-1 flex items-center gap-1 text-[11px] font-medium whitespace-nowrap ${
-                                  parseFollowUpTime(ld.followUpAt) < new Date()
-                                    ? "text-amber-500 dark:text-amber-400"
-                                    : "text-teal-600 dark:text-teal-400"
-                                }`}
-                                title={`Follow up scheduled at ${parseFollowUpTime(ld.followUpAt).toLocaleString("en-IN", {
-                                  day: "2-digit",
-                                  month: "short",
-                                  hour: "2-digit",
-                                  minute: "2-digit",
-                                  hour12: true,
-                                  timeZone: "Asia/Kolkata",
-                                })}`}
-                              >
-                                <FiClock size={10} className="shrink-0" />
-                                {parseFollowUpTime(ld.followUpAt).toLocaleString("en-IN", {
-                                  day: "2-digit",
-                                  month: "short",
-                                  hour: "2-digit",
-                                  minute: "2-digit",
-                                  hour12: true,
-                                  timeZone: "Asia/Kolkata",
-                                })}
-                              </span>
-                            )}
-
-                            {openDropdownId === ld._id && (
-                              <div className="absolute top-full left-0 mt-1 w-[180px] bg-white dark:bg-gray-800 rounded-lg shadow-lg border border-gray-100 dark:border-gray-700 py-1 z-50">
-                                {ENGAGEMENT_STATUSES.map((status) => (
-                                  <button
-                                    key={status.value}
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      handleConnectStatusChange(ld._id!, status.value);
-                                    }}
-                                    className="w-full flex items-center gap-2 px-3 py-2 text-xs text-left hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors group"
-                                  >
-                                    <div className={`w-2 h-2 rounded-full ${status.dot}`} />
-                                    <span className="text-gray-700 dark:text-gray-300 font-medium">{status.label}</span>
-                                    {status.value === 'not_reached' && (
-                                      <span className="ml-auto text-[9px] uppercase tracking-wider text-gray-400 font-semibold group-hover:text-gray-500">Default</span>
-                                    )}
-                                  </button>
-                                ))}
-                              </div>
-                            )}
-                          </div>
+                          <StatusDropdown
+                            currentStatus={(ld.connectStatus || LeadEngagementStatus.NOT_REACHED) as LeadEngagementStatus}
+                            Id={ld._id}
+                            followUpAt={ld.followUpAt}
+                            readOnly={!canAccessLead}
+                            onStatusUpdate={handleConnectStatusChange}
+                          />
                         ) : (
                           "—"
                         )}

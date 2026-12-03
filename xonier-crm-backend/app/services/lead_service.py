@@ -1553,7 +1553,8 @@ class LeadService:
                     previous_follow_up_owner_id = lead.followUpOwnerId
                     follow_up_at = None
                     follow_up_in = payload.get("followUpIn")
-                    if connect_status == "follow_up" and follow_up_in:
+                    scheduled_statuses = ("follow_up", "meeting_scheduled")
+                    if connect_status in scheduled_statuses and follow_up_in:
                         from zoneinfo import ZoneInfo
 
                         ist = ZoneInfo("Asia/Kolkata")
@@ -1569,18 +1570,18 @@ class LeadService:
                             try:
                                 follow_up_at = datetime.fromisoformat(follow_up_in)
                             except ValueError:
-                                raise AppException(400, "Invalid follow-up time. Use 1h, 6h, 1d, or a valid ISO date and time")
+                                raise AppException(400, "Invalid scheduled time. Use 1h, 6h, 1d, or a valid ISO date and time")
                             if follow_up_at.tzinfo is None:
                                 # datetime-local values follow the mobile app convention and are interpreted as IST.
                                 follow_up_at = follow_up_at.replace(tzinfo=ist)
                             if follow_up_at <= now_ist:
-                                raise AppException(400, "Follow-up time must be in the future")
+                                raise AppException(400, "Scheduled time must be in the future")
 
                     lead.connectStatus = connect_status
                     if follow_up_at is not None:
                         lead.followUpAt = follow_up_at.astimezone(timezone.utc)
                         lead.followUpOwnerId = PydanticObjectId(user["_id"])
-                    elif connect_status != "follow_up":
+                    elif connect_status not in scheduled_statuses:
                         lead.followUpAt = None
                         lead.followUpOwnerId = None
                     lead.updatedAt = datetime.now(timezone.utc)
@@ -1597,7 +1598,7 @@ class LeadService:
                     )
                     if not updated:
                         raise AppException(409, "The lead changed. Refresh and try again.")
-                    if follow_up_at is not None or (connect_status != "follow_up" and previous_follow_up_owner_id):
+                    if follow_up_at is not None or (connect_status not in scheduled_statuses and previous_follow_up_owner_id):
                         from app.services.follow_up_push_service import FollowUpPushService
 
                         await FollowUpPushService().sync(

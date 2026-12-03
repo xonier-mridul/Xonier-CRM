@@ -107,7 +107,9 @@ export default function StatusDropdown({
 }: Props) {
   const [isOpen, setIsOpen] = useState(false);
   const [isUpdating, setIsUpdating] = useState(false);
-  const [selectingFollowUp, setSelectingFollowUp] = useState(false);
+  const [schedulingStatus, setSchedulingStatus] = useState<
+    LeadEngagementStatus.FOLLOW_UP | LeadEngagementStatus.MEETING_SCHEDULED | null
+  >(null);
   const [customFollowUpAt, setCustomFollowUpAt] = useState("");
   const [position, setPosition] = useState({ top: 0, left: 0 });
   const [openUpward, setOpenUpward] = useState(false);
@@ -154,7 +156,7 @@ export default function StatusDropdown({
   // ✅ toggle with auto direction
   const handleToggle = () => {
     if (!isOpen && buttonRef.current) {
-      setSelectingFollowUp(false);
+      setSchedulingStatus(null);
       const rect = buttonRef.current.getBoundingClientRect();
       const dropdownHeight = 390; // allow room for the follow-up scheduling choices
       const spaceBelow = window.innerHeight - rect.bottom;
@@ -173,16 +175,22 @@ export default function StatusDropdown({
     setIsOpen((prev) => !prev);
   };
 
+  const isSchedulableStatus = (s: LeadEngagementStatus) =>
+    s === LeadEngagementStatus.FOLLOW_UP || s === LeadEngagementStatus.MEETING_SCHEDULED;
+
   const handleStatusChange = async (
     newStatus: LeadEngagementStatus
   ) => {
-    if (newStatus === currentStatus && newStatus !== LeadEngagementStatus.FOLLOW_UP) {
+    if (newStatus === currentStatus && !isSchedulableStatus(newStatus)) {
       setIsOpen(false);
       return;
     }
 
-    if (newStatus === LeadEngagementStatus.FOLLOW_UP) {
-      setSelectingFollowUp(true);
+    if (
+      newStatus === LeadEngagementStatus.FOLLOW_UP ||
+      newStatus === LeadEngagementStatus.MEETING_SCHEDULED
+    ) {
+      setSchedulingStatus(newStatus);
       setCustomFollowUpAt("");
       return;
     }
@@ -199,12 +207,13 @@ export default function StatusDropdown({
     }
   };
 
-  const saveFollowUp = async (followUpIn: string) => {
+  const saveScheduledStatus = async (followUpIn: string) => {
+    const targetStatus = schedulingStatus ?? LeadEngagementStatus.FOLLOW_UP;
     setIsOpen(false);
-    setSelectingFollowUp(false);
+    setSchedulingStatus(null);
     setIsUpdating(true);
     try {
-      await onStatusUpdate(Id, LeadEngagementStatus.FOLLOW_UP, followUpIn);
+      await onStatusUpdate(Id, targetStatus, followUpIn);
     } catch (error) {
       console.error(error);
     } finally {
@@ -212,8 +221,12 @@ export default function StatusDropdown({
     }
   };
 
-  const isFollowUp = currentStatus === LeadEngagementStatus.FOLLOW_UP && Boolean(followUpAt);
-  const isOverdue = isFollowUp && parseFollowUpTime(followUpAt!) < new Date();
+  const hasScheduledTime =
+    (currentStatus === LeadEngagementStatus.FOLLOW_UP ||
+      currentStatus === LeadEngagementStatus.MEETING_SCHEDULED) &&
+    Boolean(followUpAt);
+  const isOverdue = hasScheduledTime && parseFollowUpTime(followUpAt!) < new Date();
+  const isMeetingSchedule = schedulingStatus === LeadEngagementStatus.MEETING_SCHEDULED;
 
   return (
     <>
@@ -239,14 +252,20 @@ export default function StatusDropdown({
             />
           ) : null}
         </button>
-        {isFollowUp && (
+        {hasScheduledTime && (
           <span
             className={`mt-1 flex items-center gap-1 text-[11px] font-medium whitespace-nowrap ${
               isOverdue
                 ? "text-amber-500 dark:text-amber-400"
-                : "text-teal-600 dark:text-teal-400"
+                : currentStatus === LeadEngagementStatus.MEETING_SCHEDULED
+                  ? "text-violet-600 dark:text-violet-400"
+                  : "text-teal-600 dark:text-teal-400"
             }`}
-            title={`Follow up scheduled at ${formatFollowUpTime(followUpAt!)}`}
+            title={`${
+              currentStatus === LeadEngagementStatus.MEETING_SCHEDULED
+                ? "Meeting"
+                : "Follow up"
+            } scheduled at ${formatFollowUpTime(followUpAt!)}`}
           >
             <FiClock size={10} className="shrink-0" />
             {formatFollowUpTime(followUpAt!)}
@@ -272,16 +291,20 @@ export default function StatusDropdown({
               onMouseDown={(e) => e.stopPropagation()}
               className="bg-white dark:bg-gray-800 rounded-2xl shadow-xl border border-gray-200 dark:border-gray-700 w-[260px] max-w-[calc(100vw-1rem)] max-h-[60dvh] overflow-y-auto overscroll-contain p-4 flex flex-col gap-3 animate-[fadeIn_0.2s_ease]"
             >
-              {selectingFollowUp ? (
+              {schedulingStatus ? (
                 <div className="flex flex-col gap-2">
                   <div className="mb-1 flex items-center justify-between">
-                    <span className="text-[13px] font-semibold text-gray-800 dark:text-white">Schedule follow-up</span>
-                    <button type="button" onClick={() => setSelectingFollowUp(false)} className="text-xs text-gray-500 hover:text-gray-800 dark:hover:text-white">Back</button>
+                    <span className="text-[13px] font-semibold text-gray-800 dark:text-white">
+                      {isMeetingSchedule ? "Schedule meeting" : "Schedule follow-up"}
+                    </span>
+                    <button type="button" onClick={() => setSchedulingStatus(null)} className="text-xs text-gray-500 hover:text-gray-800 dark:hover:text-white">Back</button>
                   </div>
-                  <button type="button" onClick={() => void saveFollowUp("1h")} className="rounded-lg px-3 py-2 text-left text-[13px] text-gray-800 hover:bg-gray-100 dark:text-white dark:hover:bg-gray-700">In 1 hour</button>
-                  <button type="button" onClick={() => void saveFollowUp("6h")} className="rounded-lg px-3 py-2 text-left text-[13px] text-gray-800 hover:bg-gray-100 dark:text-white dark:hover:bg-gray-700">In 6 hours</button>
-                  <button type="button" onClick={() => void saveFollowUp("1d")} className="rounded-lg px-3 py-2 text-left text-[13px] text-gray-800 hover:bg-gray-100 dark:text-white dark:hover:bg-gray-700">In 1 day</button>
-                  <label className="mt-1 text-xs font-medium text-gray-600 dark:text-gray-300" htmlFor={followUpInputId}>Custom date &amp; time</label>
+                  <button type="button" onClick={() => void saveScheduledStatus("1h")} className="rounded-lg px-3 py-2 text-left text-[13px] text-gray-800 hover:bg-gray-100 dark:text-white dark:hover:bg-gray-700">In 1 hour</button>
+                  <button type="button" onClick={() => void saveScheduledStatus("6h")} className="rounded-lg px-3 py-2 text-left text-[13px] text-gray-800 hover:bg-gray-100 dark:text-white dark:hover:bg-gray-700">In 6 hours</button>
+                  <button type="button" onClick={() => void saveScheduledStatus("1d")} className="rounded-lg px-3 py-2 text-left text-[13px] text-gray-800 hover:bg-gray-100 dark:text-white dark:hover:bg-gray-700">In 1 day</button>
+                  <label className="mt-1 text-xs font-medium text-gray-600 dark:text-gray-300" htmlFor={followUpInputId}>
+                    {isMeetingSchedule ? "Meeting date & time" : "Custom date & time"}
+                  </label>
                   <input
                     id={followUpInputId}
                     type="datetime-local"
@@ -293,20 +316,20 @@ export default function StatusDropdown({
                   <button
                     type="button"
                     disabled={!customFollowUpAt || new Date(customFollowUpAt) <= new Date()}
-                    onClick={() => void saveFollowUp(new Date(customFollowUpAt).toISOString())}
+                    onClick={() => void saveScheduledStatus(new Date(customFollowUpAt).toISOString())}
                     className="rounded-lg bg-cyan-600 px-3 py-2 text-[13px] font-semibold text-white hover:bg-cyan-700 disabled:cursor-not-allowed disabled:opacity-50"
                   >
-                    Save follow-up
+                    {isMeetingSchedule ? "Save meeting" : "Save follow-up"}
                   </button>
                 </div>
               ) : AVAILABLE_STATUSES.map((status) => (
                 <button
                   key={status}
                   onClick={() => handleStatusChange(status)}
-                  disabled={status === currentStatus && status !== LeadEngagementStatus.FOLLOW_UP}
+                  disabled={status === currentStatus && !isSchedulableStatus(status)}
                   className={`flex items-center gap-3 px-2 py-2 rounded-lg transition
                     ${
-                      status === currentStatus && status !== LeadEngagementStatus.FOLLOW_UP
+                      status === currentStatus && !isSchedulableStatus(status)
                         ? "opacity-50 cursor-not-allowed"
                         : "hover:bg-gray-100 dark:hover:bg-gray-700"
                     }`}
