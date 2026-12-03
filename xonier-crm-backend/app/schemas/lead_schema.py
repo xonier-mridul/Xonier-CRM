@@ -172,11 +172,11 @@ class LeadCreateSchema(LeadBaseSchema):
 
 class LeadsCreateSchema(LeadBaseSchema):
     fullName: Optional[str] = None
-    email: Optional[EmailStr] = None
+    email: Optional[str] = None
     phone: Optional[str] = None
     linkedin: Optional[str] = None
 
-    priority: Optional[PRIORITY] = PRIORITY.MEDIUM.value
+    priority: Optional[str] = PRIORITY.MEDIUM.value
     source: Optional[str] = SOURCE.OTHER.value
     projectType: Optional[str] = None
     dataTag: Optional[str] = None
@@ -187,26 +187,84 @@ class LeadsCreateSchema(LeadBaseSchema):
     cnpj: Optional[str] = None
     city: Optional[str] = None
     country: Optional[str] = None
-    postalCode: Optional[int] = Field(None, ge=1000, le=999999)
-    language: Optional[LANGUAGE_CODE] = None
+    postalCode: Optional[int] = None
+    language: Optional[str] = None
 
     industry: Optional[str] = None
     employeeRole: Optional[str] = None
-    employeeSeniority: Optional[EMPLOYEE_SENIORITY] = None
+    employeeSeniority: Optional[str] = None
     extraFields: Optional[dict[str, str | int | float | bool | None]] = Field(default=None)
 
     message: Optional[str] = None
     membershipNotes: Optional[str] = None
 
-    # @model_validator(mode="before")
-    # @classmethod
-    # def validate_fields(cls, value):
-    #     sourcef = value.get("source")
+    @field_validator("postalCode", mode="before")
+    @classmethod
+    def validate_zip(cls, v):
+        if v is None or v == "":
+            return None
+        try:
+            n = int(str(v).strip())
+            return n if 1000 < n < 999999 else None
+        except (ValueError, TypeError):
+            return None
 
-    #     if not sourcef:
-    #         raise AppException(422, "source field must required")
-        
-    #     return value
+    @model_validator(mode="before")
+    @classmethod
+    def validate_meeting(cls, value):
+        if not isinstance(value, dict):
+            return value
+
+        for k, v in list(value.items()):
+            if isinstance(v, str) and not v.strip():
+                value[k] = None
+
+        priority = value.get("priority")
+        valid_priorities = {p.value for p in PRIORITY}
+        if not priority or str(priority).strip().lower() not in valid_priorities:
+            value["priority"] = PRIORITY.MEDIUM.value
+        else:
+            value["priority"] = str(priority).strip().lower()
+
+        if not value.get("source"):
+            value["source"] = SOURCE.OTHER.value
+
+        ms = value.get("meetingScheduled")
+        if not ms or str(ms).strip().lower() not in {m.value for m in MEETING_SCHEDULED}:
+            value["meetingScheduled"] = MEETING_SCHEDULED.NO.value
+        else:
+            value["meetingScheduled"] = str(ms).strip().lower()
+
+        mp = value.get("meetingPriority")
+        if mp and str(mp).strip().lower() in valid_priorities:
+            value["meetingPriority"] = str(mp).strip().lower()
+        else:
+            value["meetingPriority"] = None
+
+        valid_langs = {l.value for l in LANGUAGE_CODE}
+        lang = value.get("language")
+        if lang and str(lang).strip().lower() in valid_langs:
+            value["language"] = str(lang).strip().lower()
+        else:
+            value["language"] = None
+
+        valid_seniorities = {e.value for e in EMPLOYEE_SENIORITY}
+        sen = value.get("employeeSeniority")
+        if sen and str(sen).strip().lower() in valid_seniorities:
+            value["employeeSeniority"] = str(sen).strip().lower()
+        else:
+            value["employeeSeniority"] = None
+
+        for dt_key in ("meetingStart", "meetingEnd"):
+            raw_dt = value.get(dt_key)
+            if raw_dt is None or isinstance(raw_dt, datetime):
+                continue
+            try:
+                datetime.fromisoformat(str(raw_dt).strip().replace("Z", "+00:00"))
+            except ValueError:
+                value[dt_key] = None
+
+        return value
 
 
 class CreateBulkLeadSchema(BaseModel):

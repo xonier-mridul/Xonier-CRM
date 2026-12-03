@@ -60,24 +60,24 @@ export interface FieldMappingModalProps {
 // ─── Default (enquiry) App field definitions ────────────────────────────────────────────────────
 
 const DEFAULT_APP_FIELDS: AppFieldDef[] = [
-  { key: "fullName",          label: "Full Name",           required: true,  aliases: ["fullname", "full name", "name", "client name", "contact name", "naam"] },
-  { key: "email",             label: "Email",               required: true,  aliases: ["email", "email address", "mail", "e-mail"] },
-  { key: "phone",             label: "Phone",               required: true,  aliases: ["phone", "mobile", "phone number", "mobile number", "contact", "mob", "number", "contact no"] },
-  { key: "companyName",       label: "Company Name",        required: false, aliases: ["company", "company name", "organization", "org", "firm"] },
-  { key: "designation",       label: "Designation",         required: false, aliases: ["designation", "role", "position", "job title", "title"] },
-  { key: "projectType",       label: "Project Type",        required: true,  aliases: ["projecttype", "project type", "project", "type", "service type", "service"] },
-  { key: "priority",          label: "Priority",            required: true,  aliases: ["priority", "urgency", "importance"] },
-  { key: "source",            label: "Source",              required: true,  aliases: ["source", "lead source", "channel", "from", "referred by"] },
-  { key: "industry",          label: "Industry",            required: true,  aliases: ["industry", "sector", "domain", "vertical"], hint: "Use | as separator for multiple values" },
-  { key: "technologies",      label: "Technologies",        required: false, aliases: ["technologies", "tech", "tech stack", "stack"], hint: "Use | as separator" },
-  { key: "keywords",          label: "Keywords",            required: false, aliases: ["keywords", "tags", "key terms"], hint: "Use | as separator" },
-  { key: "numberOfEmployees", label: "No. of Employees",    required: false, aliases: ["numberofemployees", "employees", "employee count", "team size", "headcount"] },
-  { key: "infoType",          label: "Info Type",           required: true,  aliases: ["infotype", "info type", "type of info", "category"] },
-  { key: "country",           label: "Country",             required: false, aliases: ["country", "nation"] },
-  { key: "state",             label: "State / Province",    required: false, aliases: ["state", "province", "region"] },
-  { key: "city",              label: "City",                required: false, aliases: ["city", "town", "location"] },
-  { key: "zipcode",           label: "Zipcode / Pin",       required: false, aliases: ["zipcode", "zip", "pin", "pincode", "postal code", "zip code"] },
-  { key: "message",           label: "Message / Note",      required: false, aliases: ["message", "note", "notes", "comment", "remarks", "description"] },
+  { key: "fullName", label: "Full Name", required: true, aliases: ["fullname", "full name", "name", "client name", "contact name", "naam"] },
+  { key: "email", label: "Email", required: true, aliases: ["email", "email address", "mail", "e-mail"] },
+  { key: "phone", label: "Phone", required: true, aliases: ["phone", "mobile", "phone number", "mobile number", "contact", "mob", "number", "contact no"] },
+  { key: "companyName", label: "Company Name", required: false, aliases: ["company", "company name", "organization", "org", "firm"] },
+  { key: "designation", label: "Designation", required: false, aliases: ["designation", "role", "position", "job title", "title"] },
+  { key: "projectType", label: "Project Type", required: true, aliases: ["projecttype", "project type", "project", "type", "service type", "service"] },
+  { key: "priority", label: "Priority", required: true, aliases: ["priority", "urgency", "importance"] },
+  { key: "source", label: "Source", required: true, aliases: ["source", "lead source", "channel", "from", "referred by"] },
+  { key: "industry", label: "Industry", required: true, aliases: ["industry", "sector", "domain", "vertical"], hint: "Use | as separator for multiple values" },
+  { key: "technologies", label: "Technologies", required: false, aliases: ["technologies", "tech", "tech stack", "stack"], hint: "Use | as separator" },
+  { key: "keywords", label: "Keywords", required: false, aliases: ["keywords", "tags", "key terms"], hint: "Use | as separator" },
+  { key: "numberOfEmployees", label: "No. of Employees", required: false, aliases: ["numberofemployees", "employees", "employee count", "team size", "headcount"] },
+  { key: "infoType", label: "Info Type", required: true, aliases: ["infotype", "info type", "type of info", "category"] },
+  { key: "country", label: "Country", required: false, aliases: ["country", "nation"] },
+  { key: "state", label: "State / Province", required: false, aliases: ["state", "province", "region"] },
+  { key: "city", label: "City", required: false, aliases: ["city", "town", "location"] },
+  { key: "zipcode", label: "Zipcode / Pin", required: false, aliases: ["zipcode", "zip", "pin", "pincode", "postal code", "zip code"] },
+  { key: "message", label: "Message / Note", required: false, aliases: ["message", "note", "notes", "comment", "remarks", "description"] },
 ];
 
 // ─── Fuzzy auto-detect ────────────────────────────────────────────────────────
@@ -263,7 +263,7 @@ const FieldMappingModal: React.FC<FieldMappingModalProps> = ({
                   />
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5 flex-wrap">
-                      <span className="text-sm font-medium text-gray-800 dark:text-gray-200">
+                      <span className="text-sm font-medium text-gray-800 dark:text-gray-200 capitalize">
                         {field.label}
                       </span>
                       {field.required && (

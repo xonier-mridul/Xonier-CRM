@@ -279,13 +279,27 @@ const normalizeSelectValue = (
  * Each field uses its `key` as both the field key and the primary alias,
  * so an exact-match CSV header will be auto-detected.
  */
+const formatFieldLabel = (raw: string): string =>
+  raw
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replace(/[_-]+/g, " ")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((word) => {
+      const upper = word.toUpperCase();
+      if (["ID", "URL", "CRM", "CNPJ", "API"].includes(upper)) return upper;
+      return word.charAt(0).toUpperCase() + word.slice(1).toLowerCase();
+    })
+    .join(" ");
+
 const buildLeadAppFields = (userForm: UserForm | null): AppFieldDef[] => {
   if (!userForm?.selectedFormFields) return [];
   return userForm.selectedFormFields.map((field) => ({
     key: field.key,
-    label: field.name || field.key,
-    // email and fullName are always required; rest follow their form definition
-    required: field.required ?? (field.key === "email" || field.key === "fullName"),
+    label: formatFieldLabel(field.name || field.key),
+    // No field is strictly required during bulk import — accept whatever data is available
+    required: false,
     // The field key itself and common lowercase variants are tried for auto-detection
     aliases: [
       field.key.toLowerCase(),
@@ -453,166 +467,9 @@ const BulkLeadUpload = (): JSX.Element => {
     toast.success("Template downloaded");
   };
 
-  // ── Validation (aligned with backend LeadBaseSchema) ──
-  const validateLeadData = (data: ParsedLead[], startIndex = 0): ValidationError[] => {
-    const errors: ValidationError[] = [];
-    const optionalFields = new Set(["phone", "priority", "projectType", "country"]);
-    const freeformSelectFields = new Set(["source", "country"]);
-    const validPriorities = new Set(["low", "medium", "high"]);
-
-    const isValidDateString = (val: string): boolean => {
-      const s = val.trim();
-      if (!s) return true;
-      // Reject impossible numeric dates like 31/99/2026 or 2026-13-45
-      const d = new Date(s);
-      if (isNaN(d.getTime())) return false;
-      // Verify YYYY-MM-DD calendar validity when ISO-like
-      const iso = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
-      if (iso) {
-        const [, y, m, day] = iso.map(Number);
-        if (m < 1 || m > 12 || day < 1 || day > 31) return false;
-        const check = new Date(Date.UTC(y, m - 1, day));
-        if (check.getUTCFullYear() !== y || check.getUTCMonth() + 1 !== m || check.getUTCDate() !== day) {
-          return false;
-        }
-      }
-      return true;
-    };
-
-    const isValidUrl = (val: string): boolean => {
-      try {
-        const u = new URL(val.trim());
-        return u.protocol === "http:" || u.protocol === "https:";
-      } catch {
-        return false;
-      }
-    };
-
-    data.forEach((lead, index) => {
-      const rowNumber = startIndex + index + 2;
-      const pushedFields = new Set<string>();
-      const pushErr = (field: string, message: string) => {
-        if (pushedFields.has(field)) return;
-        pushedFields.add(field);
-        errors.push({ row: rowNumber, field, message });
-      };
-
-      const emailValue = String(lead["email"] ?? "").trim();
-      if (emailValue === "") {
-        pushErr("email", "Email is required");
-      } else if (!EMAIL_REGEX.test(emailValue)) {
-        pushErr("email", "Invalid email format");
-      }
-
-      const phoneValue = normalizePhone(String(lead["phone"] ?? ""));
-      if (phoneValue !== "") {
-        if (!CLEAN_PHONE_REGEX.test(phoneValue))
-          pushErr("phone", "Phone must contain 7–20 digits (optionally starting with +)");
-      }
-
-      // Explicit backend enum check for priority & meetingPriority
-      const priorityVal = String(lead["priority"] ?? "").trim();
-      if (priorityVal !== "" && !validPriorities.has(priorityVal.toLowerCase())) {
-        pushErr("priority", "Priority must be one of: low, medium, high");
-      }
-
-      const meetingPriorityVal = String(lead["meetingPriority"] ?? "").trim();
-      if (meetingPriorityVal !== "" && !validPriorities.has(meetingPriorityVal.toLowerCase())) {
-        pushErr("meetingPriority", "Meeting priority must be one of: low, medium, high");
-      }
-
-      // Postal code check (backend requires integer 1000..999999)
-      const postalVal = String(lead["postalCode"] ?? "").trim();
-      if (postalVal !== "") {
-        const num = Number(postalVal);
-        if (!Number.isInteger(num) || num < 1000 || num > 999999) {
-          pushErr("postalCode", "Postal code must be between 4 and 6 digits (1000–999999)");
-        }
-      }
-
-      // Meeting link URL check
-      const meetingLinkVal = String(lead["meetingLink"] ?? "").trim();
-      if (meetingLinkVal !== "" && !isValidUrl(meetingLinkVal)) {
-        pushErr("meetingLink", "Must be a valid URL (starting with http:// or https://)");
-      }
-
-      // Meeting start/end datetime validity & ordering
-      const meetingStartVal = String(lead["meetingStart"] ?? "").trim();
-      const meetingEndVal = String(lead["meetingEnd"] ?? "").trim();
-      const startValid = meetingStartVal === "" || isValidDateString(meetingStartVal);
-      const endValid = meetingEndVal === "" || isValidDateString(meetingEndVal);
-      if (!startValid) {
-        pushErr("meetingStart", "Invalid date/time format");
-      }
-      if (!endValid) {
-        pushErr("meetingEnd", "Invalid date/time format");
-      }
-      if (meetingStartVal && meetingEndVal && startValid && endValid) {
-        if (new Date(meetingEndVal).getTime() <= new Date(meetingStartVal).getTime()) {
-          pushErr("meetingEnd", "Meeting end must be after meeting start");
-        }
-      }
-
-      // Meeting scheduled cross-field requirements (mirrors backend validate_meeting)
-      const meetingScheduledVal = String(lead["meetingScheduled"] ?? "").trim().toLowerCase();
-      if (meetingScheduledVal !== "" && meetingScheduledVal !== "yes" && meetingScheduledVal !== "no") {
-        pushErr("meetingScheduled", "Must be one of: Yes, No");
-      }
-      if (meetingScheduledVal === "yes") {
-        if (!String(lead["meetingTitle"] ?? "").trim()) pushErr("meetingTitle", "Meeting Title is required when meeting is scheduled");
-        if (!meetingStartVal) pushErr("meetingStart", "Meeting Start is required when meeting is scheduled");
-        if (!meetingEndVal) pushErr("meetingEnd", "Meeting End is required when meeting is scheduled");
-        if (!meetingLinkVal) pushErr("meetingLink", "Meeting Link is required when meeting is scheduled");
-        if (!meetingPriorityVal) pushErr("meetingPriority", "Meeting Priority is required when meeting is scheduled");
-      }
-
-      if (!userFormData?.selectedFormFields) return;
-
-      userFormData.selectedFormFields.forEach((field) => {
-        const value = lead[field.key];
-        const strVal = value !== undefined && value !== null ? String(value).trim() : "";
-        const isOptional = optionalFields.has(field.key);
-
-        if (field.required && !isOptional && strVal === "")
-          pushErr(field.key, `${field.name} is required`);
-
-        if (strVal !== "") {
-          switch (field.type) {
-            case "email":
-              if (field.key !== "email" && !EMAIL_REGEX.test(strVal))
-                pushErr(field.key, "Invalid email format");
-              break;
-            case "number":
-              if (isNaN(Number(strVal)))
-                pushErr(field.key, "Must be a number");
-              break;
-            case "date":
-            case "datetime-local":
-              if (!isValidDateString(strVal))
-                pushErr(field.key, "Invalid date/time format");
-              break;
-            case "select":
-              if (field.options && field.options.length > 0 && !freeformSelectFields.has(field.key)) {
-                const valid = field.options.map((o) => o.value);
-                if (!valid.includes(strVal)) {
-                  const readable = field.options.map((o) => o.label || o.value);
-                  const preview = readable.length > 6
-                    ? `${readable.slice(0, 6).join(", ")} (+${readable.length - 6} more)`
-                    : readable.join(", ");
-                  pushErr(field.key, `Must be one of: ${preview}`);
-                }
-              }
-              break;
-            case "text":
-              if (field.key === "fullName" && strVal.length < 1)
-                pushErr(field.key, "Full name is required");
-              break;
-          }
-        }
-      });
-    });
-
-    return errors;
+  // ── Validation (permissive: accept whatever data is present in the CSV as-is) ──
+  const validateLeadData = (_data: ParsedLead[], _startIndex = 0): ValidationError[] => {
+    return [];
   };
 
   // ── Raw file parsers (no schema transform; just get headers + raw rows) ──
@@ -759,7 +616,7 @@ const BulkLeadUpload = (): JSX.Element => {
     e.preventDefault(); e.stopPropagation(); setIsDragging(false);
     const f = e.dataTransfer.files[0];
     if (f) handleFile(f);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [userFormData]);
 
   // ── Reset ──
@@ -951,7 +808,11 @@ const BulkLeadUpload = (): JSX.Element => {
               case "meetingScheduled":
               case "meetingPriority":
                 (lead as any)[key] = String(value).toLowerCase(); break;
-              case "postalCode": lead.postalCode = Number(value); break;
+              case "postalCode": {
+                const n = Number(value);
+                if (Number.isInteger(n)) lead.postalCode = n;
+                break;
+              }
               case "country": lead.country = String(value); break;
               case "language": lead.language = value as LANGUAGE_CODE; break;
               case "industry": lead.industry = value as INDUSTRIES; break;

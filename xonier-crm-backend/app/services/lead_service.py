@@ -867,8 +867,9 @@ class LeadService:
                     {"fullName" : regex},
                     {"lead_id": regex},
                     {"source": regex},
-                    {"tag": regex}, 
-                    {"companyName": regex}, 
+                    {"tag": regex},
+                    {"dataTag": regex},
+                    {"companyName": regex},
                     {"city": regex},
                     {"type": regex}]}
 

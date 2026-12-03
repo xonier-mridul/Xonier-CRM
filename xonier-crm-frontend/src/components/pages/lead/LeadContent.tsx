@@ -1864,6 +1864,35 @@ const isIndeterminate =
               />
             </div>
 
+            {/* Data Tag */}
+            <div className="flex flex-col gap-1">
+              <label className="flex items-center gap-1 text-[10px] font-semibold text-slate-400 dark:text-slate-400 uppercase tracking-wider">
+                <FiTag className="text-amber-500" /> Data Tag
+              </label>
+              <div className="relative">
+                <input
+                  type="text"
+                  value={filters.tag}
+                  onChange={(e) => {
+                    setFilters((prev) => ({ ...prev, tag: e.target.value }));
+                    setCurrentPage(1);
+                    setAssignedCurrentPage(1);
+                  }}
+                  placeholder="Filter by tag..."
+                  className="bg-slate-50 dark:bg-gray-600 px-3 py-2 pr-7 rounded-lg border border-slate-200 dark:border-gray-500 text-[13px] text-slate-600 dark:text-white/80 placeholder:text-slate-400 outline-none focus:ring-2 focus:ring-cyan-500/30 transition-all w-[160px]"
+                />
+                {filters.tag && (
+                  <button
+                    type="button"
+                    onClick={() => setFilters((prev) => ({ ...prev, tag: "" }))}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+                  >
+                    <FiX size={12} />
+                  </button>
+                )}
+              </div>
+            </div>
+
             {/* Date Range */}
             <div className="flex flex-col gap-1">
               <label className="flex items-center gap-1 text-[10px] font-semibold text-slate-400 dark:text-slate-400 uppercase tracking-wider">
@@ -1873,10 +1902,10 @@ const isIndeterminate =
             </div>
 
             {/* Clear Filters */}
-            {(filters.type || filters.status || filters.engagementStatus || assignFilter || salesPersonFilter || dateFilter.fromDate || dateFilter.toDate) && (
+            {(filters.type || filters.status || filters.engagementStatus || filters.tag || assignFilter || salesPersonFilter || dateFilter.fromDate || dateFilter.toDate) && (
               <button
                 onClick={() => {
-                  setFilters((prev) => ({ ...prev, type: "", status: "", engagementStatus: "" }));
+                  setFilters((prev) => ({ ...prev, type: "", status: "", engagementStatus: "", tag: "" }));
                   setAssignFilter("");
                   handleSalesPersonFilter("");
                   setDateFilter({ fromDate: "", toDate: "" });
