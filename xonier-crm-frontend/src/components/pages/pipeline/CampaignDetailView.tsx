@@ -257,9 +257,10 @@ const CampaignDetailView: React.FC<Props> = ({ campaign, onBack, onStatusChange 
   }, [fetchLeads]);
 
   const [callingLead, setCallingLead] = useState<CampaignLead | null>(null);
-  const [autoDialEnabled, setAutoDialEnabled] = useState<boolean>(true);
+  const [selectedDialLeads, setSelectedDialLeads] = useState<CampaignLead[]>([]);
+  const [activeDialQueue, setActiveDialQueue] = useState<CampaignLead[]>([]);
+  const [autoDialEnabled, setAutoDialEnabled] = useState<boolean>(false);
   const [shouldAutoCallModal, setShouldAutoCallModal] = useState<boolean>(false);
-  const [pendingNextPageDial, setPendingNextPageDial] = useState<boolean>(false);
 
   const isLeadCallable = useCallback(
     (cl: CampaignLead) => {
@@ -271,71 +272,79 @@ const CampaignDetailView: React.FC<Props> = ({ campaign, onBack, onStatusChange 
   );
 
   const callableLeads = leads.filter(isLeadCallable);
+  const selectedDialIds = new Set(selectedDialLeads.map((cl) => cl._id));
+  const allCallableOnPageSelected =
+    callableLeads.length > 0 && callableLeads.every((cl) => selectedDialIds.has(cl._id));
+
+  const toggleSelectLead = (cl: CampaignLead) => {
+    if (!isLeadCallable(cl)) return;
+    setSelectedDialLeads((prev) =>
+      prev.some((item) => item._id === cl._id)
+        ? prev.filter((item) => item._id !== cl._id)
+        : [...prev, cl]
+    );
+  };
+
+  const toggleSelectAllOnPage = () => {
+    if (allCallableOnPageSelected) {
+      const pageIds = new Set(callableLeads.map((cl) => cl._id));
+      setSelectedDialLeads((prev) => prev.filter((item) => !pageIds.has(item._id)));
+    } else {
+      setSelectedDialLeads((prev) => {
+        const existing = new Set(prev.map((item) => item._id));
+        const toAdd = callableLeads.filter((cl) => !existing.has(cl._id));
+        return [...prev, ...toAdd];
+      });
+    }
+  };
 
   const currentCallingIdx = callingLead
-    ? callableLeads.findIndex((cl) => cl._id === callingLead._id)
+    ? activeDialQueue.findIndex((cl) => cl._id === callingLead._id)
     : -1;
 
-  const nextCallableLead =
-    currentCallingIdx >= 0 && currentCallingIdx + 1 < callableLeads.length
-      ? callableLeads[currentCallingIdx + 1]
+  const nextQueuedLead =
+    currentCallingIdx >= 0 && currentCallingIdx + 1 < activeDialQueue.length
+      ? activeDialQueue[currentCallingIdx + 1]
       : null;
 
-  const nextLeadPreviewName = nextCallableLead
-    ? nextCallableLead.lead?.fullName || nextCallableLead.lead?.phone || "Next lead"
-    : currentPage < totalPages
-      ? "Next page lead"
-      : null;
+  const nextLeadPreviewName = nextQueuedLead
+    ? nextQueuedLead.lead?.fullName || nextQueuedLead.lead?.phone || "Next lead"
+    : null;
 
   const handleDialNextLead = useCallback(() => {
-    if (nextCallableLead) {
+    if (nextQueuedLead) {
       setShouldAutoCallModal(true);
-      setCallingLead(nextCallableLead);
+      setCallingLead(nextQueuedLead);
       return;
     }
-    if (currentPage < totalPages) {
-      setPendingNextPageDial(true);
-      setCurrentPage((p) => p + 1);
-      return;
-    }
-    toast.success("All leads in this campaign queue have been called");
+    toast.success("All selected leads have been called");
+    setAutoDialEnabled(false);
     setShouldAutoCallModal(false);
+    setActiveDialQueue([]);
     setCallingLead(null);
     void fetchLeads(false);
-  }, [nextCallableLead, currentPage, totalPages, fetchLeads]);
-
-  // When advancing across pages in Auto-Dial mode, automatically dial the first callable lead on the new page
-  useEffect(() => {
-    if (!pendingNextPageDial || isLoading) return;
-    setPendingNextPageDial(false);
-    const firstOnPage = leads.find(isLeadCallable);
-    if (firstOnPage) {
-      setShouldAutoCallModal(true);
-      setCallingLead(firstOnPage);
-    } else {
-      toast.info("No more callable leads found on the next page");
-      setShouldAutoCallModal(false);
-      setCallingLead(null);
-    }
-  }, [pendingNextPageDial, isLoading, leads, isLeadCallable]);
+  }, [nextQueuedLead, fetchLeads]);
 
   const handleStartAutoDial = () => {
     if (isPaused) {
       toast.warning("Resume the campaign before starting Auto-Dial");
       return;
     }
-    const first = callableLeads[0];
-    if (!first) {
-      toast.info("No callable leads with phone numbers on this page");
+    if (selectedDialLeads.length === 0) {
+      toast.info("Select at least one lead using the checkboxes to start Auto-Dial");
       return;
     }
+    const queue = [...selectedDialLeads];
+    setActiveDialQueue(queue);
     setAutoDialEnabled(true);
     setShouldAutoCallModal(true);
-    setCallingLead(first);
+    setCallingLead(queue[0]);
   };
 
   const removeUnavailableLead = (campaignLeadId: string) => {
     setLeads((previous) => previous.filter((lead) => lead._id !== campaignLeadId));
+    setSelectedDialLeads((previous) => previous.filter((lead) => lead._id !== campaignLeadId));
+    setActiveDialQueue((previous) => previous.filter((lead) => lead._id !== campaignLeadId));
     void fetchLeads(false);
   };
   const [status, setStatus] = useState<string>(String(campaign.status || "active").toLowerCase());
@@ -398,12 +407,18 @@ const CampaignDetailView: React.FC<Props> = ({ campaign, onBack, onStatusChange 
           <button
             type="button"
             onClick={handleStartAutoDial}
-            disabled={isPaused || callableLeads.length === 0 || status === "completed" || status === "archived" || status === "deleted"}
+            disabled={isPaused || selectedDialLeads.length === 0 || status === "completed" || status === "archived" || status === "deleted"}
             className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold shadow-sm transition-colors bg-[#01728e] hover:bg-[#015d73] text-white disabled:opacity-50 disabled:cursor-not-allowed"
-            title="Automatically dials each lead in sequence 3 seconds after follow-up is saved"
+            title={
+              selectedDialLeads.length > 0
+                ? `Auto-dial ${selectedDialLeads.length} selected lead${selectedDialLeads.length > 1 ? "s" : ""} (3s after follow-up)`
+                : "Select one or more leads below using checkboxes to start Auto-Dial"
+            }
           >
             <FiPhoneCall size={13} />
-            Start Auto-Dial
+            {selectedDialLeads.length > 0
+              ? `Start Auto-Dial (${selectedDialLeads.length})`
+              : "Start Auto-Dial"}
           </button>
           {canUpdateCampaign && <button
             onClick={handleTogglePause}
@@ -452,7 +467,21 @@ const CampaignDetailView: React.FC<Props> = ({ campaign, onBack, onStatusChange 
       {/* Leads Table */}
       <div className="flex-1 bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 shadow-sm overflow-hidden flex flex-col">
         <div className="px-5 py-3 border-b dark:border-gray-700 flex flex-wrap items-center justify-between gap-3">
-          <h3 className="font-semibold text-gray-800 dark:text-white text-sm">Campaign Leads</h3>
+          <div className="flex items-center gap-3">
+            <h3 className="font-semibold text-gray-800 dark:text-white text-sm">Campaign Leads</h3>
+            {selectedDialLeads.length > 0 && (
+              <div className="flex items-center gap-2 rounded-full bg-[#01728e]/10 border border-[#01728e]/25 px-2.5 py-0.5 text-xs font-medium text-[#01728e] dark:text-cyan-300">
+                <span>{selectedDialLeads.length} selected for Auto-Dial</span>
+                <button
+                  type="button"
+                  onClick={() => setSelectedDialLeads([])}
+                  className="hover:underline font-semibold"
+                >
+                  Clear
+                </button>
+              </div>
+            )}
+          </div>
           <div className="flex flex-wrap items-center gap-3">
             <div className="relative">
               <FiSearch
@@ -512,7 +541,17 @@ const CampaignDetailView: React.FC<Props> = ({ campaign, onBack, onStatusChange 
           <table className="w-full text-sm text-left text-gray-500 dark:text-gray-400">
             <thead className="text-xs text-gray-700 uppercase bg-gray-50 dark:bg-gray-700/60 dark:text-gray-400">
               <tr>
-                <th className="px-5 py-3">#</th>
+                <th className="pl-5 pr-2 py-3 w-10">
+                  <input
+                    type="checkbox"
+                    aria-label="Select all callable leads on this page"
+                    checked={allCallableOnPageSelected}
+                    disabled={callableLeads.length === 0 || isPaused}
+                    onChange={toggleSelectAllOnPage}
+                    className="h-4 w-4 rounded border-gray-300 text-[#01728e] focus:ring-[#01728e] cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
+                  />
+                </th>
+                <th className="px-4 py-3">#</th>
                 <th className="px-5 py-3">Name</th>
                 <th className="px-5 py-3">Phone</th>
                 <th className="px-5 py-3">Company</th>
@@ -527,16 +566,16 @@ const CampaignDetailView: React.FC<Props> = ({ campaign, onBack, onStatusChange 
               {isLoading ? (
                 Array.from({ length: 6 }).map((_, idx) => (
                   <tr key={idx} className="border-b dark:border-gray-700">
-                    {Array.from({ length: 9 }).map((__, ci) => (
+                    {Array.from({ length: 10 }).map((__, ci) => (
                       <td key={ci} className="px-5 py-3">
-                        <Skeleton width={ci === 0 ? 24 : ci === 1 ? 120 : ci === 7 ? 150 : 90} />
+                        <Skeleton width={ci <= 1 ? 20 : ci === 2 ? 120 : ci === 8 ? 150 : 90} />
                       </td>
                     ))}
                   </tr>
                 ))
               ) : leads.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="px-5 py-10 text-center text-gray-400 dark:text-gray-500">
+                  <td colSpan={10} className="px-5 py-10 text-center text-gray-400 dark:text-gray-500">
                     <div className="flex flex-col items-center gap-2">
                       <FiLayers size={28} className="opacity-30" />
                       <p>No leads found for this campaign</p>
@@ -550,18 +589,44 @@ const CampaignDetailView: React.FC<Props> = ({ campaign, onBack, onStatusChange 
                     currentUserId && lead.assignedTo?._id === currentUserId
                   );
                   const canAccessLead = isAssignedToMe || isAdminUser;
+                  const callable = isLeadCallable(lead);
+                  const isSelectedForDial = selectedDialIds.has(lead._id);
                   return (
                     <tr
                       key={lead._id}
                       onClick={() => canAccessLead && ld?._id && router.push(`/leads/view/${ld._id}`)}
                       title={canAccessLead ? "Open lead" : "This lead is assigned to another agent"}
-                      className={`bg-white border-b dark:bg-gray-800 dark:border-gray-700 transition-colors ${
+                      className={`border-b dark:border-gray-700 transition-colors ${
+                        isSelectedForDial
+                          ? "bg-[#01728e]/5 dark:bg-cyan-950/25"
+                          : "bg-white dark:bg-gray-800"
+                      } ${
                         canAccessLead
                           ? "hover:bg-gray-50 dark:hover:bg-gray-700/40 cursor-pointer"
                           : "cursor-default"
                       }`}
                     >
-                      <td className="px-5 py-3 text-gray-400 text-xs">
+                      <td
+                        onClick={(e) => e.stopPropagation()}
+                        className="pl-5 pr-2 py-3 w-10"
+                      >
+                        <input
+                          type="checkbox"
+                          aria-label={`Select ${ld?.fullName || "lead"} for Auto-Dial`}
+                          checked={isSelectedForDial}
+                          disabled={!callable || isPaused}
+                          title={
+                            !ld?.phone
+                              ? "No phone number"
+                              : !callable
+                                ? "Assigned to another agent"
+                                : "Select for Auto-Dial"
+                          }
+                          onChange={() => toggleSelectLead(lead)}
+                          className="h-4 w-4 rounded border-gray-300 text-[#01728e] focus:ring-[#01728e] cursor-pointer disabled:cursor-not-allowed disabled:opacity-35"
+                        />
+                      </td>
+                      <td className="px-4 py-3 text-gray-400 text-xs">
                         {(currentPage - 1) * pageLimit + idx + 1}
                       </td>
                       <td className="px-5 py-3 font-medium text-gray-900 dark:text-white whitespace-nowrap">
@@ -580,6 +645,8 @@ const CampaignDetailView: React.FC<Props> = ({ campaign, onBack, onStatusChange 
                                   toast.warning("This campaign is paused. Calling is disabled until it is resumed");
                                   return;
                                 }
+                                setActiveDialQueue([]);
+                                setAutoDialEnabled(false);
                                 setShouldAutoCallModal(false);
                                 setCallingLead(lead);
                               }}
@@ -672,21 +739,26 @@ const CampaignDetailView: React.FC<Props> = ({ campaign, onBack, onStatusChange 
           campaignId={campaign.id || campaign._id}
           campaignLeadId={callingLead._id}
           autoCall={shouldAutoCallModal}
-          autoDial={{
-            enabled: autoDialEnabled,
-            delaySec: 3,
-            nextLeadName: nextLeadPreviewName,
-            queueLabel:
-              currentCallingIdx >= 0
-                ? `Lead ${currentCallingIdx + 1} of ${callableLeads.length}`
-                : undefined,
-            onToggle: (enabled) => setAutoDialEnabled(enabled),
-            onDialNext: handleDialNextLead,
-            onStop: () => {
-              setAutoDialEnabled(false);
-              setShouldAutoCallModal(false);
-            },
-          }}
+          autoDial={
+            activeDialQueue.length > 0
+              ? {
+                  enabled: autoDialEnabled,
+                  delaySec: 3,
+                  nextLeadName: nextLeadPreviewName,
+                  queueLabel:
+                    currentCallingIdx >= 0
+                      ? `Selected ${currentCallingIdx + 1} of ${activeDialQueue.length}`
+                      : undefined,
+                  onToggle: (enabled) => setAutoDialEnabled(enabled),
+                  onDialNext: handleDialNextLead,
+                  onStop: () => {
+                    setAutoDialEnabled(false);
+                    setShouldAutoCallModal(false);
+                    setActiveDialQueue([]);
+                  },
+                }
+              : undefined
+          }
           campaignAssignment={{
             campaignId: campaign.id || campaign._id,
             campaignLeadId: callingLead._id,
@@ -708,7 +780,9 @@ const CampaignDetailView: React.FC<Props> = ({ campaign, onBack, onStatusChange 
             },
           }}
           onClose={() => {
+            setAutoDialEnabled(false);
             setShouldAutoCallModal(false);
+            setActiveDialQueue([]);
             setCallingLead(null);
             void fetchLeads(false);
           }}

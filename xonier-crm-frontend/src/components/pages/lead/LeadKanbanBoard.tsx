@@ -6,9 +6,11 @@ import type { useLeadStatuses } from "@/src/hooks/useLeadStatuses";
 import { PERMISSIONS, SALES_STATUS } from "@/src/constants/enum";
 import { MdDeleteOutline, MdOutlineEdit } from "react-icons/md";
 import { FaRegEye, FaWhatsapp } from "react-icons/fa";
+import { FiPhoneCall } from "react-icons/fi";
 import { IoMailOutline } from "react-icons/io5";
 import Link from "next/link";
 import StatusBadge from "@/src/components/common/Status";
+import CallModal from "./CallModal";
 import { Inbox } from "lucide-react";
 import { usePermissions } from "@/src/hooks/usePermissions";
 
@@ -123,6 +125,7 @@ const LeadKanbanBoard: React.FC<LeadKanbanBoardProps> = ({ stageState, leads, on
   const dragActivateTimeoutRef = useRef<NodeJS.Timeout | null>(null);
 
   const [boardOverride, setBoardOverride] = useState<{ leads: Lead[]; columns: typeof COLUMNS; data: Record<string, Lead[]> } | null>(null);
+  const [callingLead, setCallingLead] = useState<Lead | null>(null);
 
   // Derive the regular board data from props. Keep only drag updates in state.
   const derivedBoardData = useMemo(() => {
@@ -501,6 +504,25 @@ const LeadKanbanBoard: React.FC<LeadKanbanBoardProps> = ({ stageState, leads, on
                           <FaWhatsapp size={15} />
                         </button>
                       )}
+                      {lead.phone && lead.phone.replace(/\D/g, "").length >= 7 ? (
+                        <button
+                          type="button"
+                          draggable={false}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setCallingLead(lead);
+                          }}
+                          title={`Call ${lead.fullName || "this lead"}`}
+                          aria-label={`Call ${lead.fullName || "this lead"}`}
+                          className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border border-blue-200 bg-blue-50 text-blue-700 transition hover:bg-blue-100 dark:border-blue-800 dark:bg-blue-950/30 dark:text-blue-300 dark:hover:bg-blue-950/60"
+                        >
+                          <FiPhoneCall size={14} />
+                        </button>
+                      ) : (
+                        <button type="button" disabled draggable={false} title="No valid phone number is available" aria-label="Call unavailable: no phone number" className="inline-flex h-8 w-8 cursor-not-allowed items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-slate-400 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-500">
+                          <FiPhoneCall size={14} />
+                        </button>
+                      )}
                     </div>
 
                     <div className="flex flex-wrap gap-1.5 mb-3">
@@ -538,6 +560,12 @@ const LeadKanbanBoard: React.FC<LeadKanbanBoardProps> = ({ stageState, leads, on
           </div>
         );
       })}
+      {callingLead && (
+        <CallModal
+          lead={callingLead}
+          onClose={() => setCallingLead(null)}
+        />
+      )}
     </div>
   );
 };
