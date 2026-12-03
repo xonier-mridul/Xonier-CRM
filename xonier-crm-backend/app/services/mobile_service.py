@@ -704,6 +704,21 @@ class MobileService:
                 user=user,
                 payload={"status": status, "followUpIn": follow_up_in},
             )
+            # Notify the agent's open web CRM session immediately so campaign
+            # auto-dial can advance to the next lead right after mobile follow-up save.
+            try:
+                from app.core.ws_manager import manager
+                await manager.send(
+                    str(uid),
+                    {
+                        "event": "lead_followup_saved",
+                        "leadId": str(lead_oid),
+                        "connectStatus": result.get("connectStatus"),
+                        "followUpAt": result.get("followUpAt"),
+                    },
+                )
+            except Exception:
+                pass
             return {
                 "id": str(lead_oid),
                 "leadId": lead.get("lead_id"),

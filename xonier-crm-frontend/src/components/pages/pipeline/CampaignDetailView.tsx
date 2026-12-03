@@ -18,6 +18,7 @@ import {
   FiClock,
   FiSearch,
   FiX,
+  FiPhoneCall,
 } from "react-icons/fi";
 import { parseFollowUpTime } from "@/src/app/utils/followUpTime.utils";
 import { useRouter } from "next/navigation";
@@ -241,6 +242,83 @@ const CampaignDetailView: React.FC<Props> = ({ campaign, onBack, onStatusChange 
   }, [fetchLeads]);
 
   const [callingLead, setCallingLead] = useState<CampaignLead | null>(null);
+  const [autoDialEnabled, setAutoDialEnabled] = useState<boolean>(true);
+  const [shouldAutoCallModal, setShouldAutoCallModal] = useState<boolean>(false);
+  const [pendingNextPageDial, setPendingNextPageDial] = useState<boolean>(false);
+
+  const isLeadCallable = useCallback(
+    (cl: CampaignLead) => {
+      if (!cl.lead?._id || !cl.lead?.phone) return false;
+      if (isAdminUser) return true;
+      return !cl.assignedTo?._id || cl.assignedTo._id === currentUserId;
+    },
+    [isAdminUser, currentUserId]
+  );
+
+  const callableLeads = leads.filter(isLeadCallable);
+
+  const currentCallingIdx = callingLead
+    ? callableLeads.findIndex((cl) => cl._id === callingLead._id)
+    : -1;
+
+  const nextCallableLead =
+    currentCallingIdx >= 0 && currentCallingIdx + 1 < callableLeads.length
+      ? callableLeads[currentCallingIdx + 1]
+      : null;
+
+  const nextLeadPreviewName = nextCallableLead
+    ? nextCallableLead.lead?.fullName || nextCallableLead.lead?.phone || "Next lead"
+    : currentPage < totalPages
+      ? "Next page lead"
+      : null;
+
+  const handleDialNextLead = useCallback(() => {
+    if (nextCallableLead) {
+      setShouldAutoCallModal(true);
+      setCallingLead(nextCallableLead);
+      return;
+    }
+    if (currentPage < totalPages) {
+      setPendingNextPageDial(true);
+      setCurrentPage((p) => p + 1);
+      return;
+    }
+    toast.success("All leads in this campaign queue have been called");
+    setShouldAutoCallModal(false);
+    setCallingLead(null);
+    void fetchLeads(false);
+  }, [nextCallableLead, currentPage, totalPages, fetchLeads]);
+
+  // When advancing across pages in Auto-Dial mode, automatically dial the first callable lead on the new page
+  useEffect(() => {
+    if (!pendingNextPageDial || isLoading) return;
+    setPendingNextPageDial(false);
+    const firstOnPage = leads.find(isLeadCallable);
+    if (firstOnPage) {
+      setShouldAutoCallModal(true);
+      setCallingLead(firstOnPage);
+    } else {
+      toast.info("No more callable leads found on the next page");
+      setShouldAutoCallModal(false);
+      setCallingLead(null);
+    }
+  }, [pendingNextPageDial, isLoading, leads, isLeadCallable]);
+
+  const handleStartAutoDial = () => {
+    if (isPaused) {
+      toast.warning("Resume the campaign before starting Auto-Dial");
+      return;
+    }
+    const first = callableLeads[0];
+    if (!first) {
+      toast.info("No callable leads with phone numbers on this page");
+      return;
+    }
+    setAutoDialEnabled(true);
+    setShouldAutoCallModal(true);
+    setCallingLead(first);
+  };
+
   const removeUnavailableLead = (campaignLeadId: string) => {
     setLeads((previous) => previous.filter((lead) => lead._id !== campaignLeadId));
     void fetchLeads(false);
@@ -301,18 +379,30 @@ const CampaignDetailView: React.FC<Props> = ({ campaign, onBack, onStatusChange 
         <span className="text-gray-300 dark:text-gray-600">/</span>
         <h2 className="text-xl font-semibold text-gray-800 dark:text-white">{campaign.name}</h2>
         <StatusBadge status={status} />
-        {canUpdateCampaign && <button
-          onClick={handleTogglePause}
-          disabled={isTogglingPause || status === "completed" || status === "archived" || status === "deleted"}
-          className={`ml-auto flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold shadow-sm transition-colors disabled:opacity-50 ${
-            isPaused
-              ? "bg-emerald-600 hover:bg-emerald-700 text-white"
-              : "bg-amber-500 hover:bg-amber-600 text-white"
-          }`}
-        >
-          {isPaused ? <FiPlay size={13} /> : <FiPause size={13} />}
-          {isTogglingPause ? "Please wait..." : isPaused ? "Resume Campaign" : "Pause Campaign"}
-        </button>}
+        <div className="ml-auto flex items-center gap-2.5 flex-wrap">
+          <button
+            type="button"
+            onClick={handleStartAutoDial}
+            disabled={isPaused || callableLeads.length === 0 || status === "completed" || status === "archived" || status === "deleted"}
+            className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold shadow-sm transition-colors bg-[#01728e] hover:bg-[#015d73] text-white disabled:opacity-50 disabled:cursor-not-allowed"
+            title="Automatically dials each lead in sequence 3 seconds after follow-up is saved"
+          >
+            <FiPhoneCall size={13} />
+            Start Auto-Dial
+          </button>
+          {canUpdateCampaign && <button
+            onClick={handleTogglePause}
+            disabled={isTogglingPause || status === "completed" || status === "archived" || status === "deleted"}
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold shadow-sm transition-colors disabled:opacity-50 ${
+              isPaused
+                ? "bg-emerald-600 hover:bg-emerald-700 text-white"
+                : "bg-amber-500 hover:bg-amber-600 text-white"
+            }`}
+          >
+            {isPaused ? <FiPlay size={13} /> : <FiPause size={13} />}
+            {isTogglingPause ? "Please wait..." : isPaused ? "Resume Campaign" : "Pause Campaign"}
+          </button>}
+        </div>
       </div>
 
       {isPaused && (
@@ -467,50 +557,26 @@ const CampaignDetailView: React.FC<Props> = ({ campaign, onBack, onStatusChange 
                         className="px-5 py-3"
                       >
                         {ld?.phone ? (
-                            <CallablePhone
-                              lead={{ ...ld, id: ld._id } as Lead}
-                              displayValue={ld.phone}
-                              campaignId={campaign.id || campaign._id}
-                              campaignLeadId={lead._id}
-                              campaignAssignment={{
-                                campaignId: campaign.id || campaign._id,
-                                campaignLeadId: lead._id,
-                                assignedAgentId: lead.assignedTo?._id || "",
-                                agents: (campaign.agents || []).map((agent) => ({
-                                  value: String(agent.id || agent._id || agent),
-                                  label: [agent.firstName, agent.lastName].filter(Boolean).join(" ") || agent.email || "Agent",
-                                })),
-                                onAssigned: (agentId) => {
-                                  const agent = campaign.agents.find((item) => String(item.id || item._id || item) === agentId);
-                                  setLeads((previous) => previous.map((item) => item._id === lead._id
-                                    ? {
-                                        ...item,
-                                        assignedTo: { _id: agentId, firstName: agent?.firstName, lastName: agent?.lastName, email: agent?.email },
-                                        campaignStatus: "assigned",
-                                      }
-                                    : item
-                                  ));
-                                },
+                          <span className="relative inline-block group">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (isPaused) {
+                                  toast.warning("This campaign is paused. Calling is disabled until it is resumed");
+                                  return;
+                                }
+                                setShouldAutoCallModal(false);
+                                setCallingLead(lead);
                               }}
-                              onLeadUnavailable={() => removeUnavailableLead(lead._id)}
-                              onLeadUpdated={(leadId, updatedLead) => {
-                                setLeads((previous) => previous.map((campaignLead) =>
-                                  campaignLead.lead?._id === leadId
-                                    ? { ...campaignLead, lead: { ...campaignLead.lead, ...updatedLead } }
-                                    : campaignLead
-                                ));
-                              }}
-                              onCallDisposed={(leadId, connectStatus) => {
-                                setLeads((previous) => previous.map((campaignLead) =>
-                                  campaignLead.lead?._id === leadId
-                                    ? { ...campaignLead, lead: { ...campaignLead.lead, connectStatus } }
-                                    : campaignLead
-                                ));
-                                // Mobile may have also set followUpAt. Reload this page so
-                                // the exact next follow-up date/time appears beneath the number.
-                                void fetchLeads();
-                              }}
-                            />
+                              className="text-[13px] text-blue-400 dark:text-blue-300 hover:text-blue-500 dark:hover:text-blue-400 hover:underline cursor-pointer transition-colors"
+                            >
+                              {ld.phone}
+                            </button>
+                            <span className="pointer-events-none absolute left-full top-1/2 z-30 ml-2 -translate-y-1/2 whitespace-nowrap rounded-full bg-[#01728e] px-2.5 py-1 text-[11px] font-medium text-white opacity-0 shadow-lg transition-opacity duration-150 group-hover:opacity-100">
+                              <FiPhoneCall className="mr-1 inline -mt-0.5" size={11} />
+                              Make call
+                            </span>
+                          </span>
                         ) : "—"}
                       </td>
                       <td className="px-5 py-3">{ld?.companyName || "—"}</td>
@@ -658,14 +724,73 @@ const CampaignDetailView: React.FC<Props> = ({ campaign, onBack, onStatusChange 
       </div>
       {callingLead?.lead?._id && (
         <CallModal
+          key={callingLead._id}
           lead={{ ...callingLead.lead, id: callingLead.lead._id } as Lead}
           campaignId={campaign.id || campaign._id}
           campaignLeadId={callingLead._id}
-          onClose={() => { setCallingLead(null); void fetchLeads(false); }}
-          onDisposed={() => { void fetchLeads(false); }}
-          onLeadUnavailable={() => {
+          autoCall={shouldAutoCallModal}
+          autoDial={{
+            enabled: autoDialEnabled,
+            delaySec: 3,
+            nextLeadName: nextLeadPreviewName,
+            queueLabel:
+              currentCallingIdx >= 0
+                ? `Lead ${currentCallingIdx + 1} of ${callableLeads.length}`
+                : undefined,
+            onToggle: (enabled) => setAutoDialEnabled(enabled),
+            onDialNext: handleDialNextLead,
+            onStop: () => {
+              setAutoDialEnabled(false);
+              setShouldAutoCallModal(false);
+            },
+          }}
+          campaignAssignment={{
+            campaignId: campaign.id || campaign._id,
+            campaignLeadId: callingLead._id,
+            assignedAgentId: callingLead.assignedTo?._id || "",
+            agents: (campaign.agents || []).map((agent) => ({
+              value: String(agent.id || agent._id || agent),
+              label: [agent.firstName, agent.lastName].filter(Boolean).join(" ") || agent.email || "Agent",
+            })),
+            onAssigned: (agentId) => {
+              const agent = campaign.agents.find((item) => String(item.id || item._id || item) === agentId);
+              setLeads((previous) => previous.map((item) => item._id === callingLead._id
+                ? {
+                    ...item,
+                    assignedTo: { _id: agentId, firstName: agent?.firstName, lastName: agent?.lastName, email: agent?.email },
+                    campaignStatus: "assigned",
+                  }
+                : item
+              ));
+            },
+          }}
+          onClose={() => {
+            setShouldAutoCallModal(false);
             setCallingLead(null);
+            void fetchLeads(false);
+          }}
+          onLeadUpdated={(leadId, updatedLead) => {
+            setLeads((previous) => previous.map((campaignLead) =>
+              campaignLead.lead?._id === leadId
+                ? { ...campaignLead, lead: { ...campaignLead.lead, ...updatedLead } }
+                : campaignLead
+            ));
+          }}
+          onDisposed={(leadId, connectStatus) => {
+            setLeads((previous) => previous.map((campaignLead) =>
+              campaignLead.lead?._id === leadId
+                ? { ...campaignLead, lead: { ...campaignLead.lead, connectStatus } }
+                : campaignLead
+            ));
+            void fetchLeads(false);
+          }}
+          onLeadUnavailable={() => {
             removeUnavailableLead(callingLead._id);
+            if (autoDialEnabled) {
+              handleDialNextLead();
+            } else {
+              setCallingLead(null);
+            }
           }}
         />
       )}

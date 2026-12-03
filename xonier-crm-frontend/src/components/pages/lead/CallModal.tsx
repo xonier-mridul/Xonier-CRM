@@ -19,6 +19,7 @@ import {
   FiX,
 } from "react-icons/fi";
 import CallService from "@/src/services/call.service";
+import LeadService from "@/src/services/lead.service";
 import { Lead } from "@/src/types/leads/leads.types";
 import {
   CallDisposeResult,
@@ -27,6 +28,16 @@ import {
 } from "@/src/types/call/call.types";
 
 type Tab = "info" | "dispose" | "other";
+
+export interface AutoDialConfig {
+  enabled: boolean;
+  delaySec?: number;
+  nextLeadName?: string | null;
+  queueLabel?: string;
+  onToggle?: (enabled: boolean) => void;
+  onDialNext: () => void;
+  onStop?: () => void;
+}
 
 interface CallModalProps {
   lead: Lead;
@@ -38,6 +49,10 @@ interface CallModalProps {
   campaignAssignment?: CampaignLeadAssignment;
   campaignId?: string;
   campaignLeadId?: string;
+  /** Automatically send the call request to mobile on open (used by campaign auto-dial). */
+  autoCall?: boolean;
+  /** Optional campaign auto-dial configuration. */
+  autoDial?: AutoDialConfig;
 }
 
 const LIVE_STATUSES = ["pending", "delivered", "dialing"];
@@ -75,7 +90,18 @@ const DetailRow = ({ label, value }: { label: string; value?: string | null }) =
   </div>
 );
 
-const CallModal = ({ lead: initialLead, onClose, onDisposed, onLeadUnavailable, onLeadUpdated, campaignAssignment, campaignId, campaignLeadId }: CallModalProps) => {
+const CallModal = ({
+  lead: initialLead,
+  onClose,
+  onDisposed,
+  onLeadUnavailable,
+  onLeadUpdated,
+  campaignAssignment,
+  campaignId,
+  campaignLeadId,
+  autoCall = false,
+  autoDial,
+}: CallModalProps) => {
   const [lead, setLead] = useState(initialLead);
   const [editingLead, setEditingLead] = useState(false);
   const [tab, setTab] = useState<Tab>("info");
@@ -84,20 +110,35 @@ const CallModal = ({ lead: initialLead, onClose, onDisposed, onLeadUnavailable, 
   const [session, setSession] = useState<CallSession | null>(null);
   const [mobileOnline, setMobileOnline] = useState<boolean | null>(null);
   // Opening lead details must be safe: a mobile call is requested only after
-  // the agent explicitly presses the Call button in this modal.
+  // the agent explicitly presses the Call button in this modal (or autoCall is explicitly active).
   const [requesting, setRequesting] = useState(false);
   const [error, setError] = useState("");
   const [disposing, setDisposing] = useState<boolean | null>(null);
   const [dialStartedAtMs, setDialStartedAtMs] = useState<number | null>(null);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const [followUpSaved, setFollowUpSaved] = useState(false);
+  const [countdownSec, setCountdownSec] = useState<number | null>(null);
 
   const autoSwitchedRef = useRef(false);
+  const autoCalledRef = useRef(false);
   const requestPendingRef = useRef(false);
   const wsRef = useRef<WebSocket | null>(null);
+  const leadBaselineRef = useRef<{
+    connectStatus?: string | null;
+    followUpAt?: string | null;
+    updatedAt?: string | null;
+  }>({
+    connectStatus: initialLead.connectStatus ?? null,
+    followUpAt: initialLead.followUpAt ?? null,
+    updatedAt: initialLead.updatedAt ?? null,
+  });
 
   const sessionId = session?.id;
   const status = session?.status;
   const disposed = Boolean(session?.disposition);
+  const autoDialEnabled = Boolean(autoDial?.enabled);
+  const autoDialDelay = autoDial?.delaySec ?? 3;
+  const hasNextLead = Boolean(autoDial?.nextLeadName);
 
   // ── send the call request to the mobile app ────────────────────────────────
   const runRequest = useCallback(async () => {
@@ -150,9 +191,46 @@ const CallModal = ({ lead: initialLead, onClose, onDisposed, onLeadUnavailable, 
     runRequest();
   };
 
-  // ── follow the call via WebSocket (replaces HTTP polling) ─────────────────
+  // Auto-dial trigger on mount when advancing to the next campaign lead
   useEffect(() => {
-    if (!sessionId || disposed || !status || !LIVE_STATUSES.includes(status)) return;
+    if (!autoCall || autoCalledRef.current) return;
+    autoCalledRef.current = true;
+    setError("");
+    setRequesting(true);
+    void runRequest();
+  }, [autoCall, runRequest]);
+
+  const triggerFollowUpComplete = useCallback(
+    (connectStatus?: string | null, followUpAt?: string | null) => {
+      setFollowUpSaved((already) => {
+        if (already) return true;
+        if (connectStatus) {
+          setLead((prev) => ({
+            ...prev,
+            connectStatus,
+            ...(followUpAt !== undefined ? { followUpAt } : {}),
+          }));
+          onDisposed?.(lead.id, connectStatus);
+        }
+        if (autoDialEnabled && hasNextLead) {
+          setCountdownSec(autoDialDelay);
+        }
+        return true;
+      });
+    },
+    [autoDialDelay, autoDialEnabled, hasNextLead, lead.id, onDisposed]
+  );
+
+  // ── follow the call + mobile follow-up via WebSocket ──────────────────────
+  const waitingForMobileFollowUp = autoDialEnabled && status === "ended" && !followUpSaved;
+
+  useEffect(() => {
+    const shouldStayConnected =
+      Boolean(sessionId) &&
+      !disposed &&
+      Boolean(status) &&
+      (LIVE_STATUSES.includes(status!) || waitingForMobileFollowUp);
+    if (!shouldStayConnected) return;
 
     // Close any previous socket before opening a new one
     wsRef.current?.close();
@@ -185,10 +263,16 @@ const CallModal = ({ lead: initialLead, onClose, onDisposed, onLeadUnavailable, 
             autoSwitchedRef.current = true;
             setTab("dispose");
           }
-          // Call is terminal — no need to keep socket open
-          if (["ended", "failed", "cancelled", "expired"].includes(next.status)) {
+          // Keep socket open on "ended" when auto-dial is waiting for mobile follow-up save
+          if (["failed", "cancelled", "expired"].includes(next.status) || (next.status === "ended" && !autoDialEnabled)) {
             ws.close();
           }
+        }
+
+        // Backend pushes lead_followup_saved when agent saves follow-up on mobile
+        if (msg.event === "lead_followup_saved" && msg.leadId === lead.id) {
+          triggerFollowUpComplete(msg.connectStatus, msg.followUpAt);
+          ws.close();
         }
 
         // Backend pushes call_cancelled when someone cancels from another tab
@@ -209,7 +293,56 @@ const CallModal = ({ lead: initialLead, onClose, onDisposed, onLeadUnavailable, 
       ws.close();
       wsRef.current = null;
     };
-  }, [sessionId, status, disposed]);
+  }, [sessionId, status, disposed, autoDialEnabled, waitingForMobileFollowUp, lead.id, triggerFollowUpComplete]);
+
+  // Multi-worker fallback: poll lead updates after call ends so mobile follow-up save is always detected
+  useEffect(() => {
+    if (!waitingForMobileFollowUp || !lead.id) return;
+    let stopped = false;
+    const poll = async () => {
+      try {
+        const res = await LeadService.getById(lead.id);
+        const latest = res.data?.data;
+        if (stopped || !latest) return;
+        const base = leadBaselineRef.current;
+        const changed =
+          (latest.updatedAt && base.updatedAt && latest.updatedAt !== base.updatedAt) ||
+          (latest.connectStatus && latest.connectStatus !== base.connectStatus) ||
+          (latest.followUpAt && latest.followUpAt !== base.followUpAt);
+        if (changed) {
+          triggerFollowUpComplete(latest.connectStatus, latest.followUpAt);
+        }
+      } catch {
+        // retry on next tick
+      }
+    };
+    const interval = setInterval(poll, 2500);
+    return () => {
+      stopped = true;
+      clearInterval(interval);
+    };
+  }, [waitingForMobileFollowUp, lead.id, triggerFollowUpComplete]);
+
+  // Cancel countdown if user turns off auto-dial mid-countdown
+  useEffect(() => {
+    if (!autoDialEnabled && countdownSec !== null) {
+      setCountdownSec(null);
+    }
+  }, [autoDialEnabled, countdownSec]);
+
+  // 3-second auto-dial countdown to next campaign lead
+  useEffect(() => {
+    if (countdownSec === null) return;
+    if (countdownSec <= 0) {
+      setCountdownSec(null);
+      autoDial?.onDialNext();
+      return;
+    }
+    const timer = setTimeout(() => {
+      setCountdownSec((prev) => (prev !== null ? prev - 1 : null));
+    }, 1000);
+    return () => clearTimeout(timer);
+  }, [countdownSec, autoDial]);
 
   // Recover socket updates missed during reconnects or across server workers.
   useEffect(() => {
@@ -294,7 +427,12 @@ const CallModal = ({ lead: initialLead, onClose, onDisposed, onLeadUnavailable, 
       if (data.warning) toast.warning(data.warning);
       else toast.success(connected ? "Marked as connected" : "Marked as not connected");
       onDisposed?.(lead.id, data.connectStatus);
-      onClose();
+      if (autoDialEnabled && hasNextLead) {
+        setFollowUpSaved(true);
+        setCountdownSec(autoDialDelay);
+      } else {
+        onClose();
+      }
     } catch (err) {
       toast.error(getErrorMessage(err));
     } finally {
@@ -458,8 +596,12 @@ const CallModal = ({ lead: initialLead, onClose, onDisposed, onLeadUnavailable, 
         {/* body */}
         <div className="flex-1 overflow-y-auto p-6">
           {/* live status */}
-          <div className={`mb-5 rounded-lg border px-4 py-2.5 text-[13px] flex items-center justify-between gap-3 ${toneClass}`}>
-            <span>{banner.text}</span>
+          <div className={`mb-4 rounded-lg border px-4 py-2.5 text-[13px] flex items-center justify-between gap-3 ${toneClass}`}>
+            <span>
+              {status === "ended" && waitingForMobileFollowUp
+                ? `Call ended · ${formatClock(elapsedSec)} — Waiting for follow-up to be saved on mobile…`
+                : banner.text}
+            </span>
             {canRetry && (
               <button
                 type="button"
@@ -471,6 +613,86 @@ const CallModal = ({ lead: initialLead, onClose, onDisposed, onLeadUnavailable, 
               </button>
             )}
           </div>
+
+          {/* Campaign Auto-Dial bar */}
+          {autoDial && (
+            <div className="mb-5 rounded-xl border border-[#01728e]/25 bg-[#01728e]/5 dark:bg-cyan-950/30 dark:border-cyan-800/60 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <span
+                  className={`inline-flex h-2.5 w-2.5 rounded-full shrink-0 ${
+                    countdownSec !== null
+                      ? "bg-emerald-500 animate-ping"
+                      : autoDialEnabled
+                        ? "bg-[#01728e]"
+                        : "bg-slate-400"
+                  }`}
+                />
+                <div className="text-[13px] min-w-0">
+                  {countdownSec !== null && hasNextLead ? (
+                    <p className="font-semibold text-[#01728e] dark:text-cyan-300">
+                      Follow-up saved — dialing{" "}
+                      <span className="capitalize">{autoDial.nextLeadName}</span> in{" "}
+                      <span className="inline-flex items-center justify-center px-1.5 py-0.5 rounded bg-[#01728e] text-white text-xs font-bold">
+                        {countdownSec}s
+                      </span>
+                    </p>
+                  ) : autoDialEnabled ? (
+                    <p className="text-slate-700 dark:text-slate-200">
+                      <span className="font-semibold text-[#01728e] dark:text-cyan-300">Auto-Dial Active</span>
+                      {autoDial.queueLabel ? ` · ${autoDial.queueLabel}` : ""}
+                      {hasNextLead
+                        ? ` · Next: ${autoDial.nextLeadName} (${autoDialDelay}s after follow-up)`
+                        : " · Last lead in queue"}
+                    </p>
+                  ) : (
+                    <p className="text-slate-500 dark:text-slate-400">
+                      Auto-Dial paused{autoDial.queueLabel ? ` · ${autoDial.queueLabel}` : ""}
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                {countdownSec !== null && hasNextLead && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCountdownSec(null);
+                      autoDial.onDialNext();
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-[#01728e] hover:bg-[#015d73] text-white text-xs font-semibold transition-colors"
+                  >
+                    Dial Now
+                  </button>
+                )}
+                {hasNextLead && countdownSec === null && (
+                  <button
+                    type="button"
+                    onClick={() => autoDial.onDialNext()}
+                    className="px-3 py-1.5 rounded-lg border border-[#01728e]/30 text-[#01728e] dark:text-cyan-300 hover:bg-[#01728e]/10 text-xs font-medium transition-colors"
+                  >
+                    Next Lead
+                  </button>
+                )}
+                {autoDial.onToggle && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (autoDialEnabled) setCountdownSec(null);
+                      autoDial.onToggle?.(!autoDialEnabled);
+                    }}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                      autoDialEnabled
+                        ? "bg-amber-100 hover:bg-amber-200 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200"
+                        : "bg-[#01728e] hover:bg-[#015d73] text-white"
+                    }`}
+                  >
+                    {autoDialEnabled ? "Pause Auto-Dial" : "Resume Auto-Dial"}
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
 
           {tab === "info" && (
             <>
