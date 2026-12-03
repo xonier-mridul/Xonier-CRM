@@ -1644,6 +1644,21 @@ class LeadService:
                 await FastAPICache.get_backend().clear(namespace=namespace)
             except Exception:
                 logging.getLogger(__name__).warning("Could not invalidate lead cache: %s", namespace)
+
+        # Broadcast to the agent's open Web CRM sockets so Campaign Auto-Dial advances immediately
+        try:
+            from app.core.ws_manager import manager
+            await manager.send(
+                str(user["_id"]),
+                {
+                    "event": "lead_followup_saved",
+                    "leadId": str(leadId),
+                    "connectStatus": result.get("connectStatus"),
+                    "followUpAt": result.get("followUpAt"),
+                },
+            )
+        except Exception:
+            pass
         return result
 
 

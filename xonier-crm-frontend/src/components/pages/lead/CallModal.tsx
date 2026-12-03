@@ -222,6 +222,12 @@ const CallModal = ({
   );
 
   // ── follow the call + mobile follow-up via WebSocket ──────────────────────
+  const monitoringFollowUp =
+    autoDialEnabled &&
+    Boolean(sessionId) &&
+    !followUpSaved &&
+    Boolean(status) &&
+    ["pending", "delivered", "dialing", "ended", "expired"].includes(status!);
   const waitingForMobileFollowUp = autoDialEnabled && status === "ended" && !followUpSaved;
 
   useEffect(() => {
@@ -229,7 +235,7 @@ const CallModal = ({
       Boolean(sessionId) &&
       !disposed &&
       Boolean(status) &&
-      (LIVE_STATUSES.includes(status!) || waitingForMobileFollowUp);
+      (LIVE_STATUSES.includes(status!) || monitoringFollowUp);
     if (!shouldStayConnected) return;
 
     // Close any previous socket before opening a new one
@@ -264,7 +270,7 @@ const CallModal = ({
             setTab("dispose");
           }
           // Keep socket open on "ended" when auto-dial is waiting for mobile follow-up save
-          if (["failed", "cancelled", "expired"].includes(next.status) || (next.status === "ended" && !autoDialEnabled)) {
+          if (["failed", "cancelled"].includes(next.status) || (next.status === "ended" && !autoDialEnabled)) {
             ws.close();
           }
         }
@@ -293,17 +299,31 @@ const CallModal = ({
       ws.close();
       wsRef.current = null;
     };
-  }, [sessionId, status, disposed, autoDialEnabled, waitingForMobileFollowUp, lead.id, triggerFollowUpComplete]);
+  }, [sessionId, status, disposed, autoDialEnabled, monitoringFollowUp, lead.id, triggerFollowUpComplete]);
 
-  // Multi-worker fallback: poll lead updates after call ends so mobile follow-up save is always detected
+  // Reliable fallback: capture real lead baseline when call starts, then poll every 2s
+  // across ALL call states (even if mobile didn't report "ended" or hit a different worker).
   useEffect(() => {
-    if (!waitingForMobileFollowUp || !lead.id) return;
+    if (!monitoringFollowUp || !lead.id) return;
     let stopped = false;
-    const poll = async () => {
+    let baselineReady = Boolean(leadBaselineRef.current.updatedAt);
+
+    const checkLead = async () => {
       try {
         const res = await LeadService.getById(lead.id);
         const latest = res.data?.data;
         if (stopped || !latest) return;
+
+        if (!baselineReady) {
+          leadBaselineRef.current = {
+            connectStatus: latest.connectStatus ?? null,
+            followUpAt: latest.followUpAt ?? null,
+            updatedAt: latest.updatedAt ?? null,
+          };
+          baselineReady = true;
+          return;
+        }
+
         const base = leadBaselineRef.current;
         const changed =
           (latest.updatedAt && base.updatedAt && latest.updatedAt !== base.updatedAt) ||
@@ -316,12 +336,14 @@ const CallModal = ({
         // retry on next tick
       }
     };
-    const interval = setInterval(poll, 2500);
+
+    void checkLead();
+    const interval = setInterval(checkLead, 2000);
     return () => {
       stopped = true;
       clearInterval(interval);
     };
-  }, [waitingForMobileFollowUp, lead.id, triggerFollowUpComplete]);
+  }, [monitoringFollowUp, lead.id, triggerFollowUpComplete]);
 
   // Cancel countdown if user turns off auto-dial mid-countdown
   useEffect(() => {
@@ -663,15 +685,6 @@ const CallModal = ({
                     className="px-3 py-1.5 rounded-lg bg-[#01728e] hover:bg-[#015d73] text-white text-xs font-semibold transition-colors"
                   >
                     Dial Now
-                  </button>
-                )}
-                {hasNextLead && countdownSec === null && (
-                  <button
-                    type="button"
-                    onClick={() => autoDial.onDialNext()}
-                    className="px-3 py-1.5 rounded-lg border border-[#01728e]/30 text-[#01728e] dark:text-cyan-300 hover:bg-[#01728e]/10 text-xs font-medium transition-colors"
-                  >
-                    Next Lead
                   </button>
                 )}
                 {autoDial.onToggle && (
