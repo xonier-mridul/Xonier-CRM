@@ -21,7 +21,24 @@ import Papa from "papaparse";
 import { FaUpload, FaFileCsv, FaTrash, FaCheck } from "react-icons/fa";
 import { HiDownload } from "react-icons/hi";
 import { FiUpload } from "react-icons/fi";
-import { Tag, AlertCircle, X, Pencil, Check, Filter } from "lucide-react";
+import {
+  Tag,
+  Info,
+  X,
+  Pencil,
+  Check,
+  Filter,
+  FileSpreadsheet,
+  UploadCloud,
+  Download,
+  SlidersHorizontal,
+  Trash2,
+  UserPlus,
+  CheckCircle2,
+  ArrowUpRight,
+  ChevronLeft,
+  ChevronRight,
+} from "lucide-react";
 import { CiSearch } from "react-icons/ci";
 import { MdOutlineKeyboardArrowDown } from "react-icons/md";
 import { useRouter } from "next/navigation";
@@ -436,58 +453,159 @@ const BulkLeadUpload = (): JSX.Element => {
     toast.success("Template downloaded");
   };
 
-  // ── Validation (unchanged) ──
+  // ── Validation (aligned with backend LeadBaseSchema) ──
   const validateLeadData = (data: ParsedLead[], startIndex = 0): ValidationError[] => {
     const errors: ValidationError[] = [];
     const optionalFields = new Set(["phone", "priority", "projectType", "country"]);
+    const freeformSelectFields = new Set(["source", "country"]);
+    const validPriorities = new Set(["low", "medium", "high"]);
+
+    const isValidDateString = (val: string): boolean => {
+      const s = val.trim();
+      if (!s) return true;
+      // Reject impossible numeric dates like 31/99/2026 or 2026-13-45
+      const d = new Date(s);
+      if (isNaN(d.getTime())) return false;
+      // Verify YYYY-MM-DD calendar validity when ISO-like
+      const iso = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+      if (iso) {
+        const [, y, m, day] = iso.map(Number);
+        if (m < 1 || m > 12 || day < 1 || day > 31) return false;
+        const check = new Date(Date.UTC(y, m - 1, day));
+        if (check.getUTCFullYear() !== y || check.getUTCMonth() + 1 !== m || check.getUTCDate() !== day) {
+          return false;
+        }
+      }
+      return true;
+    };
+
+    const isValidUrl = (val: string): boolean => {
+      try {
+        const u = new URL(val.trim());
+        return u.protocol === "http:" || u.protocol === "https:";
+      } catch {
+        return false;
+      }
+    };
 
     data.forEach((lead, index) => {
       const rowNumber = startIndex + index + 2;
+      const pushedFields = new Set<string>();
+      const pushErr = (field: string, message: string) => {
+        if (pushedFields.has(field)) return;
+        pushedFields.add(field);
+        errors.push({ row: rowNumber, field, message });
+      };
 
       const emailValue = String(lead["email"] ?? "").trim();
       if (emailValue === "") {
-        errors.push({ row: rowNumber, field: "email", message: "Email is required" });
+        pushErr("email", "Email is required");
       } else if (!EMAIL_REGEX.test(emailValue)) {
-        errors.push({ row: rowNumber, field: "email", message: "Invalid email format" });
+        pushErr("email", "Invalid email format");
       }
 
       const phoneValue = normalizePhone(String(lead["phone"] ?? ""));
       if (phoneValue !== "") {
         if (!CLEAN_PHONE_REGEX.test(phoneValue))
-          errors.push({ row: rowNumber, field: "phone", message: "Phone must contain 7–20 digits (optionally starting with +)" });
+          pushErr("phone", "Phone must contain 7–20 digits (optionally starting with +)");
+      }
+
+      // Explicit backend enum check for priority & meetingPriority
+      const priorityVal = String(lead["priority"] ?? "").trim();
+      if (priorityVal !== "" && !validPriorities.has(priorityVal.toLowerCase())) {
+        pushErr("priority", "Priority must be one of: low, medium, high");
+      }
+
+      const meetingPriorityVal = String(lead["meetingPriority"] ?? "").trim();
+      if (meetingPriorityVal !== "" && !validPriorities.has(meetingPriorityVal.toLowerCase())) {
+        pushErr("meetingPriority", "Meeting priority must be one of: low, medium, high");
+      }
+
+      // Postal code check (backend requires integer 1000..999999)
+      const postalVal = String(lead["postalCode"] ?? "").trim();
+      if (postalVal !== "") {
+        const num = Number(postalVal);
+        if (!Number.isInteger(num) || num < 1000 || num > 999999) {
+          pushErr("postalCode", "Postal code must be between 4 and 6 digits (1000–999999)");
+        }
+      }
+
+      // Meeting link URL check
+      const meetingLinkVal = String(lead["meetingLink"] ?? "").trim();
+      if (meetingLinkVal !== "" && !isValidUrl(meetingLinkVal)) {
+        pushErr("meetingLink", "Must be a valid URL (starting with http:// or https://)");
+      }
+
+      // Meeting start/end datetime validity & ordering
+      const meetingStartVal = String(lead["meetingStart"] ?? "").trim();
+      const meetingEndVal = String(lead["meetingEnd"] ?? "").trim();
+      const startValid = meetingStartVal === "" || isValidDateString(meetingStartVal);
+      const endValid = meetingEndVal === "" || isValidDateString(meetingEndVal);
+      if (!startValid) {
+        pushErr("meetingStart", "Invalid date/time format");
+      }
+      if (!endValid) {
+        pushErr("meetingEnd", "Invalid date/time format");
+      }
+      if (meetingStartVal && meetingEndVal && startValid && endValid) {
+        if (new Date(meetingEndVal).getTime() <= new Date(meetingStartVal).getTime()) {
+          pushErr("meetingEnd", "Meeting end must be after meeting start");
+        }
+      }
+
+      // Meeting scheduled cross-field requirements (mirrors backend validate_meeting)
+      const meetingScheduledVal = String(lead["meetingScheduled"] ?? "").trim().toLowerCase();
+      if (meetingScheduledVal !== "" && meetingScheduledVal !== "yes" && meetingScheduledVal !== "no") {
+        pushErr("meetingScheduled", "Must be one of: Yes, No");
+      }
+      if (meetingScheduledVal === "yes") {
+        if (!String(lead["meetingTitle"] ?? "").trim()) pushErr("meetingTitle", "Meeting Title is required when meeting is scheduled");
+        if (!meetingStartVal) pushErr("meetingStart", "Meeting Start is required when meeting is scheduled");
+        if (!meetingEndVal) pushErr("meetingEnd", "Meeting End is required when meeting is scheduled");
+        if (!meetingLinkVal) pushErr("meetingLink", "Meeting Link is required when meeting is scheduled");
+        if (!meetingPriorityVal) pushErr("meetingPriority", "Meeting Priority is required when meeting is scheduled");
       }
 
       if (!userFormData?.selectedFormFields) return;
 
       userFormData.selectedFormFields.forEach((field) => {
         const value = lead[field.key];
+        const strVal = value !== undefined && value !== null ? String(value).trim() : "";
         const isOptional = optionalFields.has(field.key);
 
-        if (field.required && !isOptional && (!value || value === ""))
-          errors.push({ row: rowNumber, field: field.key, message: `${field.name} is required` });
+        if (field.required && !isOptional && strVal === "")
+          pushErr(field.key, `${field.name} is required`);
 
-        if (value && value !== "") {
+        if (strVal !== "") {
           switch (field.type) {
             case "email":
-              if (field.key !== "email" && !EMAIL_REGEX.test(String(value).trim()))
-                errors.push({ row: rowNumber, field: field.key, message: "Invalid email format" });
+              if (field.key !== "email" && !EMAIL_REGEX.test(strVal))
+                pushErr(field.key, "Invalid email format");
               break;
             case "number":
-              if (isNaN(Number(value)))
-                errors.push({ row: rowNumber, field: field.key, message: "Must be a number" });
+              if (isNaN(Number(strVal)))
+                pushErr(field.key, "Must be a number");
+              break;
+            case "date":
+            case "datetime-local":
+              if (!isValidDateString(strVal))
+                pushErr(field.key, "Invalid date/time format");
               break;
             case "select":
-              if (field.options && !isOptional && field.key !== "source") {
+              if (field.options && field.options.length > 0 && !freeformSelectFields.has(field.key)) {
                 const valid = field.options.map((o) => o.value);
-                if (!valid.includes(String(value))) {
+                if (!valid.includes(strVal)) {
                   const readable = field.options.map((o) => o.label || o.value);
-                  errors.push({ row: rowNumber, field: field.key, message: `Must be one of: ${readable.join(", ")}` });
+                  const preview = readable.length > 6
+                    ? `${readable.slice(0, 6).join(", ")} (+${readable.length - 6} more)`
+                    : readable.join(", ");
+                  pushErr(field.key, `Must be one of: ${preview}`);
                 }
               }
               break;
             case "text":
-              if (field.key === "fullName" && String(value).trim().length < 1)
-                errors.push({ row: rowNumber, field: field.key, message: "Full name is required" });
+              if (field.key === "fullName" && strVal.length < 1)
+                pushErr(field.key, "Full name is required");
               break;
           }
         }
@@ -572,6 +690,12 @@ const BulkLeadUpload = (): JSX.Element => {
         const rawVal = String(rawRow[csvCol] ?? "").trim();
         if (appKey === "phone") {
           lead[appKey] = normalizePhone(rawVal);
+        } else if (appKey === "priority" || appKey === "meetingPriority") {
+          const lower = rawVal.toLowerCase();
+          lead[appKey] = ["low", "medium", "high"].includes(lower) ? lower : rawVal;
+        } else if (appKey === "meetingScheduled") {
+          const lower = rawVal.toLowerCase();
+          lead[appKey] = lower === "yes" || lower === "no" ? lower : rawVal;
         } else {
           const fieldDef = fieldMap.get(appKey);
           if (fieldDef?.type === "select" && fieldDef.options?.length && appKey !== "source") {
@@ -594,7 +718,7 @@ const BulkLeadUpload = (): JSX.Element => {
     const errors = validateLeadData(data);
     setValidationErrors(errors);
     if (errors.length > 0)
-      toast.warning(`Found ${errors.length} validation error${errors.length > 1 ? "s" : ""}`);
+      toast.info(`${errors.length} validation issue${errors.length > 1 ? "s" : ""} found in your file — kindly resolve ${errors.length > 1 ? "them" : "it"} below`);
     else
       toast.success(`Parsed ${data.length} lead${data.length > 1 ? "s" : ""} successfully`);
   };
@@ -651,6 +775,16 @@ const BulkLeadUpload = (): JSX.Element => {
   const normalizeFieldValue = (fieldKey: string, rawVal: string): string => {
     const trimmed = String(rawVal ?? "").trim();
     if (fieldKey === "phone") return normalizePhone(trimmed);
+    if (fieldKey === "priority" || fieldKey === "meetingPriority") {
+      const lower = trimmed.toLowerCase();
+      if (["low", "medium", "high"].includes(lower)) return lower;
+      return trimmed;
+    }
+    if (fieldKey === "meetingScheduled") {
+      const lower = trimmed.toLowerCase();
+      if (lower === "yes" || lower === "no") return lower;
+      return trimmed;
+    }
     const fieldDef = fieldMap.get(fieldKey);
     if (fieldDef?.type === "select" && fieldDef.options?.length && fieldKey !== "source") {
       return normalizeSelectValue(fieldKey, trimmed, fieldDef.options);
@@ -791,9 +925,11 @@ const BulkLeadUpload = (): JSX.Element => {
     setIsUploading(true);
     try {
       const coreFields = new Set([
-        "fullName", "email", "phone", "priority", "source", "projectType",
+        "fullName", "email", "phone", "linkedin", "priority", "source", "projectType",
         "status", "companyName", "city", "country", "postalCode", "language",
         "industry", "employeeRole", "employeeSeniority", "message", "membershipNotes",
+        "meetingScheduled", "meetingTitle", "meetingDescription",
+        "meetingStart", "meetingEnd", "meetingLink", "meetingPriority",
       ]);
       const leadsPayload: LeadPayload[] = parsedData.map((row) => {
         const lead: LeadPayload = { fullName: String(row.fullName || ""), email: String(row.email || "") };
@@ -803,12 +939,18 @@ const BulkLeadUpload = (): JSX.Element => {
           if (coreFields.has(key)) {
             switch (key) {
               case "phone": lead.phone = String(value); break;
-              case "priority": lead.priority = value as PRIORITY; break;
+              case "priority": lead.priority = String(value).toLowerCase() as PRIORITY; break;
               case "source": lead.source = String(value); break;
               case "projectType": lead.projectType = String(value); break;
               case "status": lead.status = value as SALES_STATUS; break;
               case "companyName": case "city": case "employeeRole":
-              case "message": case "membershipNotes": (lead as any)[key] = String(value); break;
+              case "message": case "membershipNotes": case "linkedin":
+              case "meetingTitle": case "meetingDescription":
+              case "meetingStart": case "meetingEnd": case "meetingLink":
+                (lead as any)[key] = String(value); break;
+              case "meetingScheduled":
+              case "meetingPriority":
+                (lead as any)[key] = String(value).toLowerCase(); break;
               case "postalCode": lead.postalCode = Number(value); break;
               case "country": lead.country = String(value); break;
               case "language": lead.language = value as LANGUAGE_CODE; break;
@@ -860,14 +1002,14 @@ const BulkLeadUpload = (): JSX.Element => {
   const assignBatchNode = (
     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
       <div className="flex items-center gap-3">
-        <div className="w-8 h-8 rounded-lg bg-violet-100 dark:bg-violet-900/30 flex items-center justify-center text-sm">
-          👤
+        <div className="w-9 h-9 rounded-xl bg-blue-50 dark:bg-blue-950/50 border border-blue-100 dark:border-blue-900 flex items-center justify-center text-blue-600 dark:text-blue-400">
+          <UserPlus size={16} />
         </div>
         <div>
-          <h3 className="text-sm font-semibold text-gray-800 dark:text-gray-100">
-            Assign Batch To <span className="text-xs font-normal text-gray-400 dark:text-gray-500">(Optional)</span>
+          <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+            Assign Batch To <span className="text-xs font-normal text-slate-400 dark:text-slate-500">(Optional)</span>
           </h3>
-          <p className="text-xs text-gray-400 dark:text-gray-500 mt-0.5">
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
             All leads in this import will be assigned to the selected agent
           </p>
         </div>
@@ -960,139 +1102,234 @@ const BulkLeadUpload = (): JSX.Element => {
         onCancel={handleMappingCancel}
       />
 
-      {/* ── Header card ── */}
-      <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm border border-gray-200 dark:border-gray-800 overflow-hidden">
-        <div className="bg-gradient-to-br from-[#01728e] to-[#015d73] dark:to-cyan-700  px-8 py-5">
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-white/20 backdrop-blur-sm flex items-center justify-center text-lg">
-              🚀
+      {/* ── Header & Stepper Card ── */}
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-[0_1px_3px_rgba(15,23,42,0.04)] overflow-hidden">
+        <div className="px-6 sm:px-8 py-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-start gap-4">
+            <div className="w-11 h-11 rounded-xl bg-[#01728e]/10 dark:bg-cyan-500/15 text-[#01728e] dark:text-cyan-400 border border-[#01728e]/20 dark:border-cyan-500/25 flex items-center justify-center shrink-0">
+              <FileSpreadsheet size={20} strokeWidth={1.8} />
             </div>
             <div>
-              <h2 className="text-xl font-bold text-white tracking-tight">{t("bulk_leads")}</h2>
-              <p className="text-xs text-cyan-200 mt-0.5">
+              <div className="flex items-center gap-2.5 flex-wrap">
+                <h1 className="text-lg font-semibold text-slate-900 dark:text-white tracking-tight">
+                  {t("bulk_leads")}
+                </h1>
+                <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium bg-[#01728e]/8 dark:bg-cyan-500/10 text-[#01728e] dark:text-cyan-300 border border-[#01728e]/15 dark:border-cyan-500/20">
+                  CSV · XLSX · XLS
+                </span>
+              </div>
+              <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
                 {t("upload_a_csv_or_xlsx_to")}
               </p>
             </div>
           </div>
-        </div>
 
-        <div className="px-8 py-4 flex items-center justify-between border-b border-gray-100 dark:border-gray-800">
-          <div className="text-sm text-gray-500 dark:text-gray-400 space-y-0.5">
-            <p>{t("download_the_sample_sheet_fill_it")}</p>
-            <p className="text-xs text-gray-400 dark:text-gray-500">
-              {t("supported_formats")}{" "}
-              <code className="bg-gray-100 dark:bg-gray-800 px-1 rounded">{t("csv")}</code>{" · "}
-              <code className="bg-gray-100 dark:bg-gray-800 px-1 rounded">{t("xlsx")}</code>{" · "}
-              <code className="bg-gray-100 dark:bg-gray-800 px-1 rounded">{t("xls")}</code>
-            </p>
-          </div>
           <button
+            type="button"
             onClick={downloadCSVTemplate}
             disabled={isLoading || !userFormData}
-            className="flex items-center gap-2 bg-cyan-600 hover:bg-cyan-700 disabled:bg-gray-300 disabled:cursor-not-allowed text-white text-sm font-medium px-4 py-2 rounded-lg transition-colors shadow-sm whitespace-nowrap ml-6 flex-shrink-0"
+            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium
+              bg-[#01728e]/8 dark:bg-cyan-500/10 text-[#01728e] dark:text-cyan-300
+              border border-[#01728e]/20 dark:border-cyan-500/25
+              hover:bg-[#01728e]/15 dark:hover:bg-cyan-500/20
+              disabled:opacity-50 disabled:cursor-not-allowed transition-all shadow-[0_1px_2px_rgba(15,23,42,0.04)] whitespace-nowrap shrink-0"
           >
-            <HiDownload className="text-base" /> {t("download_sample")}
+            <Download size={15} />
+            {t("download_sample")}
           </button>
         </div>
-      </div>
 
-      {/* ── Drop Zone ── */}
-      <div
-        onDragEnter={handleDragEnter}
-        onDragOver={handleDragOver}
-        onDragLeave={handleDragLeave}
-        onDrop={handleDrop}
-        className={`bg-white dark:bg-gray-900 rounded-2xl border-2 border-dashed transition-all duration-200 p-12
-          ${isDragging
-            ? "border-cyan-400 bg-cyan-50 dark:bg-cyan-900/10 scale-[1.01]"
-            : "border-gray-200 dark:border-gray-700 hover:border-cyan-300 dark:hover:border-cyan-700"}`}
-      >
-        <div className="flex flex-col items-center gap-4">
-          <div className={`w-16 h-16 rounded-2xl flex items-center justify-center transition-colors
-            ${isDragging ? "bg-cyan-100 dark:bg-cyan-900/30" : "bg-gray-100 dark:bg-gray-800"}`}>
-            <FaFileCsv className={`text-3xl transition-colors
-              ${isDragging ? "text-cyan-500" : "text-gray-400 dark:text-gray-500"}`} />
-          </div>
-
-          <div className="text-center">
-            <p className="font-semibold text-gray-700 dark:text-gray-200">
-              {isDragging ? "Drop your file here" : "Drag & drop your CSV or XLSX file"}
-            </p>
-            <p className="text-sm text-gray-400 dark:text-gray-500 mt-1">
-              {t("or_click_the_button_below_to_browse")}
-            </p>
-          </div>
-
-          <input
-            key={fileInputKey}
-            type="file" accept=".csv,.xlsx,.xls"
-            className="hidden" id="leadFileUpload"
-            onChange={(e) => { const f = e.target.files?.[0]; if (f) handleFile(f); e.target.value = ""; }}
-          />
-          <label
-            htmlFor="leadFileUpload"
-            className="cursor-pointer flex items-center gap-2 bg-cyan-600 hover:bg-cyan-700 text-white text-sm font-medium px-5 py-2.5 rounded-lg transition-colors shadow-sm"
-          >
-            <FaUpload /> {t("choose_file")}
-          </label>
-
-          {file && (
-            <div className="flex items-center gap-3 mt-1 bg-cyan-50 dark:bg-cyan-900/20 border border-cyan-200 dark:border-cyan-800 px-4 py-2.5 rounded-xl">
-              <FaFileCsv className="text-cyan-500 text-lg" />
-              <span className="text-sm font-medium text-gray-700 dark:text-gray-200">{file.name}</span>
-              {parsedData.length > 0 && (
-                <span className="text-xs bg-cyan-100 dark:bg-cyan-900/40 text-cyan-600 dark:text-cyan-300 px-2 py-0.5 rounded-full font-medium">
-                  {parsedData.length} {t("rows")}
-                </span>
-              )}
-              {/* Re-map button */}
-              {csvHeaders.length > 0 && parsedData.length > 0 && (
-                <button
-                  type="button"
-                  onClick={reopenMapping}
-                  className="text-xs font-medium text-cyan-600 dark:text-cyan-400 hover:text-cyan-800 dark:hover:text-cyan-200 bg-cyan-100 dark:bg-cyan-900/40 hover:bg-cyan-200 dark:hover:bg-cyan-900/60 border border-cyan-300 dark:border-cyan-700 px-2.5 py-1 rounded-lg transition-all"
+        {/* 3-Step Import Progress */}
+        <div className="px-6 sm:px-8 py-3 bg-slate-50/70 dark:bg-slate-950/40 border-t border-slate-100 dark:border-slate-800/80 flex items-center gap-2 sm:gap-6 flex-wrap text-xs">
+          {[
+            { num: 1, label: "Upload File", done: parsedData.length > 0 || showMappingModal, active: !file && !showMappingModal },
+            { num: 2, label: "Map Columns", done: parsedData.length > 0, active: showMappingModal },
+            { num: 3, label: "Review & Import", done: false, active: parsedData.length > 0 && !showMappingModal },
+          ].map((step, idx) => (
+            <React.Fragment key={step.num}>
+              <div className="flex items-center gap-2">
+                <span
+                  className={`w-5 h-5 rounded-full flex items-center justify-center text-[11px] font-semibold transition-colors
+                    ${step.done
+                      ? "bg-emerald-600 text-white"
+                      : step.active
+                        ? "bg-[#01728e] text-white"
+                        : "bg-slate-200/80 dark:bg-slate-800 text-slate-500 dark:text-slate-400"}`}
                 >
-                  ✎ Re-map
-                </button>
-              )}
-              <button
-                onClick={resetUpload}
-                className="w-6 h-6 flex items-center justify-center rounded-md bg-red-50 dark:bg-red-900/20 text-red-400 hover:text-red-600 hover:bg-red-100 dark:hover:bg-red-900/40 transition-all ml-1"
-              >
-                <FaTrash className="text-xs" />
-              </button>
-            </div>
-          )}
+                  {step.done ? <Check size={11} strokeWidth={2.5} /> : step.num}
+                </span>
+                <span
+                  className={`font-medium ${step.active || step.done
+                    ? "text-slate-900 dark:text-slate-100"
+                    : "text-slate-400 dark:text-slate-500"}`}
+                >
+                  {step.label}
+                </span>
+              </div>
+              {idx < 2 && <div className="hidden sm:block h-px w-8 bg-slate-200 dark:bg-slate-800" />}
+            </React.Fragment>
+          ))}
         </div>
       </div>
+
+      {/* Hidden file input (shared by drop zone and compact file bar) */}
+      <input
+        key={fileInputKey}
+        type="file"
+        accept=".csv,.xlsx,.xls"
+        className="hidden"
+        id="leadFileUpload"
+        onChange={(e) => { const f = e.target.files?.[0]; if (f) handleFile(f); e.target.value = ""; }}
+      />
+
+      {/* ── Drop Zone (expands when empty, collapses to sleek file bar once parsed) ── */}
+      {parsedData.length === 0 ? (
+        <div
+          onDragEnter={handleDragEnter}
+          onDragOver={handleDragOver}
+          onDragLeave={handleDragLeave}
+          onDrop={handleDrop}
+          className={`relative rounded-2xl border transition-all duration-200 px-6 py-8 sm:py-10
+            ${isDragging
+              ? "border-[#01728e] bg-cyan-50/50 dark:bg-cyan-950/20 ring-4 ring-[#01728e]/10"
+              : "border-dashed border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-[#01728e]/50 dark:hover:border-cyan-700"}`}
+        >
+          <div className="flex flex-col items-center text-center max-w-xl mx-auto">
+            <div
+              className={`mb-3 transition-transform duration-200 ${isDragging ? "scale-105" : ""}`}
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src="/images/uploading.svg"
+                alt="Upload spreadsheet"
+                className="w-64 h-64 sm:w-72 sm:h-72 object-contain select-none pointer-events-none"
+              />
+            </div>
+
+            <h2 className="text-lg font-semibold text-slate-800 dark:text-white tracking-tight">
+              {isDragging ? "Release to upload your spreadsheet" : "Drop your spreadsheet here, or browse"}
+            </h2>
+            <p className="text-sm text-slate-500 dark:text-slate-400 mt-1.5">
+              Supports <span className="font-medium text-slate-700 dark:text-slate-300">.csv</span>,{" "}
+              <span className="font-medium text-slate-700 dark:text-slate-300">.xlsx</span>, and{" "}
+              <span className="font-medium text-slate-700 dark:text-slate-300">.xls</span> files with automatic column detection.
+            </p>
+
+            <div className="mt-5 flex items-center gap-3">
+              <label
+                htmlFor="leadFileUpload"
+                className="cursor-pointer inline-flex items-center gap-2 px-6 py-3 rounded-xl text-sm font-semibold
+                  bg-[#01728e] hover:bg-[#015d73] text-white shadow-sm transition-all"
+              >
+                <UploadCloud size={17} />
+                {t("choose_file")}
+              </label>
+            </div>
+
+            <div className="mt-7 pt-5 border-t border-slate-100 dark:border-slate-800/80 w-full flex items-center justify-center gap-6 text-xs text-slate-500 dark:text-slate-400 flex-wrap">
+              <span className="inline-flex items-center gap-1.5">
+                <CheckCircle2 size={14} className="text-[#01728e] dark:text-cyan-400" /> Auto column mapping
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <CheckCircle2 size={14} className="text-[#01728e] dark:text-cyan-400" /> Smart phone &amp; status cleanup
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <CheckCircle2 size={14} className="text-[#01728e] dark:text-cyan-400" /> Inline cell editing
+              </span>
+            </div>
+          </div>
+        </div>
+      ) : (
+        <div
+          onDragEnter={handleDragEnter}
+          onDragOver={handleDragOver}
+          onDragLeave={handleDragLeave}
+          onDrop={handleDrop}
+          className={`bg-white dark:bg-slate-900 rounded-2xl border px-5 py-3.5 flex items-center justify-between gap-4 flex-wrap shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-all
+            ${isDragging ? "border-blue-500 ring-4 ring-blue-500/10" : "border-slate-200/80 dark:border-slate-800"}`}
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-blue-50 dark:bg-blue-950/50 border border-blue-100 dark:border-blue-900/70 flex items-center justify-center text-blue-600 dark:text-blue-400 shrink-0">
+              <FileSpreadsheet size={17} />
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <p className="text-sm font-semibold text-slate-900 dark:text-white truncate">{file?.name}</p>
+                <span className="text-xs font-medium bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 px-2 py-0.5 rounded-md">
+                  {parsedData.length} {t("rows")}
+                </span>
+              </div>
+              <p className="text-xs text-slate-400 dark:text-slate-500">
+                Drop another file anytime to replace this batch
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 flex-wrap">
+            {csvHeaders.length > 0 && (
+              <button
+                type="button"
+                onClick={reopenMapping}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium
+                  bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200
+                  border border-slate-200 dark:border-slate-700
+                  hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors"
+              >
+                <SlidersHorizontal size={13} />
+                Re-map Columns
+              </button>
+            )}
+            <label
+              htmlFor="leadFileUpload"
+              className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium
+                bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200
+                border border-slate-200 dark:border-slate-700
+                hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors"
+            >
+              <UploadCloud size={13} />
+              Replace File
+            </label>
+            <button
+              type="button"
+              onClick={resetUpload}
+              title="Clear file"
+              className="inline-flex items-center justify-center w-8 h-8 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors"
+            >
+              <Trash2 size={14} />
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* ── Data Tag (shown only after mapping confirmed) ── */}
       {parsedData.length > 0 && (
-        <div className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 px-6 py-4">
-          <div className="flex items-center gap-4">
-            <div className="w-9 h-9 rounded-lg bg-cyan-50 dark:bg-cyan-900/30 flex items-center justify-center shrink-0">
-              <Tag size={17} className="text-cyan-600 dark:text-cyan-400" />
+        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 px-5 py-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-4">
+            <div className="flex items-center gap-3 shrink-0">
+              <div className="w-8 h-8 rounded-lg bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-slate-600 dark:text-slate-300 shrink-0">
+                <Tag size={15} />
+              </div>
+              <div>
+                <p className="text-sm font-medium text-slate-800 dark:text-slate-100">{t("data_tag")}</p>
+                <p className="text-xs text-slate-400 dark:text-slate-500">
+                  {t("optional_group_this_batch_for_easy")}
+                </p>
+              </div>
             </div>
-            <div className="shrink-0">
-              <p className="text-sm font-medium text-gray-800 dark:text-gray-200">{t("data_tag")}</p>
-              <p className="text-xs text-gray-500 dark:text-gray-400">
-                {t("optional_group_this_batch_for_easy")}
-              </p>
-            </div>
-            <div className="flex-1 ml-2 relative">
+            <div className="flex-1 sm:ml-2 relative">
               <input
                 type="text"
                 value={dataTag}
                 onChange={(e) => setDataTag(e.target.value)}
                 placeholder={t("e_g_q2_campaign_mumbai_expo")}
                 maxLength={60}
-                className="w-full px-3 py-2 pr-8 text-sm rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-white placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-cyan-500 focus:border-transparent transition-colors"
+                className="w-full px-3.5 py-2 pr-8 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-800/60 text-slate-900 dark:text-white placeholder:text-slate-400 focus:bg-white dark:focus:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all"
               />
               {dataTag && (
                 <button
                   type="button"
                   onClick={() => setDataTag("")}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 rounded text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 transition-colors"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-0.5 rounded text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition-colors"
                 >
                   <X size={13} />
                 </button>
@@ -1102,51 +1339,58 @@ const BulkLeadUpload = (): JSX.Element => {
         </div>
       )}
 
-      {/* ── Validation Errors ── */}
+      {/* ── Validation Issues ── */}
       {validationErrors.length > 0 && (
-        <div className="bg-red-50 dark:bg-red-900/10 border border-red-200 dark:border-red-800 rounded-2xl p-4 space-y-3">
-          <div className="flex items-start gap-3">
-            <AlertCircle className="text-red-500 shrink-0 mt-0.5" size={18} />
-            <div className="flex-1">
-              <div className="flex items-center justify-between gap-2 flex-wrap mb-1.5">
-                <h3 className="font-semibold text-red-700 dark:text-red-400 text-sm">
-                  {validationErrors.length} {t("validation_error")}{validationErrors.length > 1 ? "s" : ""}
+        <div className="bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200/80 dark:border-blue-800/70 rounded-2xl p-5 space-y-3.5">
+          <div className="flex items-start gap-3.5">
+            <div className="w-8 h-8 rounded-lg bg-blue-100 dark:bg-blue-900/50 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0 mt-0.5">
+              <Info size={16} />
+            </div>
+            <div className="flex-1 min-w-0">
+              <div className="flex items-center justify-between gap-2 flex-wrap mb-2">
+                <h3 className="font-semibold text-slate-900 dark:text-slate-100 text-sm">
+                  {validationErrors.length} Validation issue{validationErrors.length > 1 ? "s" : ""} in your file, kindly resolve {validationErrors.length > 1 ? "them" : "it"}
                 </h3>
-                <span className="text-xs text-red-600/80 dark:text-red-300/80 bg-white/70 dark:bg-gray-900/50 border border-red-200 dark:border-red-800/60 px-2.5 py-0.5 rounded-full">
-                  ✎ Click any cell or row Edit button below to fix inline
+                <span className="inline-flex items-center gap-1.5 text-xs text-blue-700 dark:text-blue-300 bg-white dark:bg-slate-900/70 border border-blue-200/80 dark:border-blue-800/70 px-2.5 py-1 rounded-lg font-medium">
+                  <Pencil size={11} />
+                  Click any highlighted cell or Edit button below to fix inline
                 </span>
               </div>
-              <div className="max-h-36 overflow-y-auto space-y-0.5">
+              <div className="max-h-36 overflow-y-auto space-y-1 pr-1">
                 {validationErrors.slice(0, 10).map((error, i) => (
-                  <p key={i} className="text-xs text-red-600 dark:text-red-400">
-                    {t("row")} {error.row},{" "}
-                    <span className="font-semibold">{error.field}</span>: {error.message}
+                  <p key={i} className="text-xs text-slate-600 dark:text-slate-300 flex items-baseline gap-1.5 flex-wrap">
+                    <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-blue-100/80 dark:bg-blue-900/50 text-blue-800 dark:text-blue-200 font-medium text-[11px]">
+                      {t("row")} {error.row}
+                    </span>
+                    <span className="font-semibold text-slate-800 dark:text-slate-100">{error.field}:</span>
+                    <span>{error.message}</span>
                   </p>
                 ))}
                 {validationErrors.length > 10 && (
-                  <p className="text-xs text-red-600 dark:text-red-400 font-semibold mt-1">
-                    {t("and")} {validationErrors.length - 10} {t("more_errors")}
+                  <p className="text-xs text-blue-700 dark:text-blue-300 font-medium pt-1">
+                    {t("and")} {validationErrors.length - 10} more issue{validationErrors.length - 10 > 1 ? "s" : ""}
                   </p>
                 )}
               </div>
 
               {/* Quick bulk-fix bar for select fields (e.g. status, industry, priority) */}
               {invalidSelectFields.length > 0 && (
-                <div className="mt-3 pt-3 border-t border-red-200/80 dark:border-red-800/60 flex flex-wrap items-center gap-3">
+                <div className="mt-3.5 pt-3.5 border-t border-blue-200/70 dark:border-blue-800/60 flex flex-wrap items-center gap-2.5">
                   {invalidSelectFields.map(({ fieldKey, fieldLabel, options, count }) => (
                     <div
                       key={fieldKey}
-                      className="flex items-center gap-2 bg-white dark:bg-gray-900 border border-red-200 dark:border-red-800 rounded-xl px-3 py-1.5 shadow-xs"
+                      className="flex items-center gap-2 bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-700 rounded-xl px-3 py-1.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]"
                     >
-                      <span className="text-xs font-medium text-gray-700 dark:text-gray-200">
-                        Set invalid <span className="font-semibold text-red-600 dark:text-red-400">{fieldLabel}</span> ({count}):
+                      <span className="text-xs font-medium text-slate-600 dark:text-slate-300">
+                        Update <span className="font-semibold text-slate-900 dark:text-white">{fieldLabel}</span>{" "}
+                        <span className="text-blue-600 dark:text-blue-400">({count})</span>
                       </span>
                       <select
                         value={bulkFixValues[fieldKey] ?? ""}
                         onChange={(e) =>
                           setBulkFixValues((prev) => ({ ...prev, [fieldKey]: e.target.value }))
                         }
-                        className="text-xs rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-gray-800 dark:text-gray-100 px-2 py-1 focus:outline-none focus:ring-2 focus:ring-cyan-500"
+                        className="text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-100 px-2 py-1 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500"
                       >
                         <option value="">Choose {fieldLabel}...</option>
                         {options.map((opt) => (
@@ -1159,7 +1403,7 @@ const BulkLeadUpload = (): JSX.Element => {
                         type="button"
                         onClick={() => applyBulkFixForField(fieldKey)}
                         disabled={!bulkFixValues[fieldKey]}
-                        className="text-xs font-semibold bg-cyan-600 hover:bg-cyan-700 disabled:bg-gray-300 dark:disabled:bg-gray-700 disabled:cursor-not-allowed text-white px-2.5 py-1 rounded-lg transition-colors"
+                        className="text-xs font-medium bg-[#01728e] hover:bg-[#015d73] disabled:bg-slate-200 dark:disabled:bg-slate-700 disabled:text-slate-400 disabled:cursor-not-allowed text-white px-2.5 py-1 rounded-lg transition-colors"
                       >
                         Apply
                       </button>
@@ -1185,8 +1429,8 @@ const BulkLeadUpload = (): JSX.Element => {
               </span>
 
               {invalidCount > 0 ? (
-                <span className="text-xs bg-red-50 dark:bg-red-900/20 text-red-600 dark:text-red-400 border border-red-200 dark:border-red-800 px-2.5 py-1 rounded-full font-medium">
-                  ⚠ {invalidCount} {t("invalid")}
+                <span className="text-xs bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 px-2.5 py-1 rounded-full font-medium">
+                  {invalidCount} row{invalidCount > 1 ? "s" : ""} to review
                 </span>
               ) : (
                 <span className="text-xs bg-green-50 dark:bg-green-900/20 text-green-600 dark:text-green-400 border border-green-200 dark:border-green-800 px-2.5 py-1 rounded-full font-medium">
@@ -1211,11 +1455,11 @@ const BulkLeadUpload = (): JSX.Element => {
                   }}
                   className={`flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg border transition-all
                     ${showOnlyInvalid
-                      ? "bg-amber-500 text-white border-amber-500 shadow-xs"
-                      : "bg-amber-50 dark:bg-amber-900/20 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800 hover:bg-amber-100 dark:hover:bg-amber-900/40"}`}
+                      ? "bg-blue-600 text-white border-blue-600 shadow-xs"
+                      : "bg-blue-50 dark:bg-blue-900/20 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-800 hover:bg-blue-100 dark:hover:bg-blue-900/40"}`}
                 >
                   <Filter size={12} />
-                  {showOnlyInvalid ? `Showing ${invalidCount} Error Row${invalidCount > 1 ? "s" : ""} (Show All)` : `Show Only Errors (${invalidCount})`}
+                  {showOnlyInvalid ? `Showing ${invalidCount} Row${invalidCount > 1 ? "s" : ""} to Fix (Show All)` : `Show Only Issues (${invalidCount})`}
                 </button>
               )}
 
@@ -1223,10 +1467,10 @@ const BulkLeadUpload = (): JSX.Element => {
                 <button
                   type="button"
                   onClick={deleteInvalidRows}
-                  className="flex items-center gap-2 text-xs font-semibold text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-900/20 hover:bg-red-100 dark:hover:bg-red-900/40 border border-red-200 dark:border-red-800 px-3 py-1.5 rounded-lg transition-all"
+                  className="flex items-center gap-2 text-xs font-semibold text-gray-600 dark:text-gray-300 bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 border border-gray-200 dark:border-gray-700 px-3 py-1.5 rounded-lg transition-all"
                 >
                   <FaTrash className="text-xs" />
-                  {t("delete")} {invalidCount} {t("invalid_row")}{invalidCount > 1 ? "s" : ""}
+                  Remove {invalidCount} row{invalidCount > 1 ? "s" : ""} with issues
                 </button>
               )}
             </div>
@@ -1264,30 +1508,30 @@ const BulkLeadUpload = (): JSX.Element => {
                       onMouseLeave={() => setHoveredRow(null)}
                       className={`transition-colors relative
                         ${isRowEditing
-                          ? "bg-cyan-50/50 dark:bg-cyan-900/15"
+                          ? "bg-blue-50/70 dark:bg-blue-900/20"
                           : isInvalid
-                            ? "bg-red-50/60 dark:bg-red-900/10 hover:bg-red-50 dark:hover:bg-red-900/20"
+                            ? "bg-blue-50/50 dark:bg-blue-950/25 hover:bg-blue-50 dark:hover:bg-blue-950/40"
                             : "hover:bg-gray-50 dark:hover:bg-gray-800/40"}`}
                     >
                       <td className="px-4 py-3 relative">
                         <div className="flex items-center gap-1.5">
                           {isInvalid && (
                             <div className="relative group">
-                              <span className="w-4 h-4 rounded-full bg-red-500 text-white text-[9px] font-bold flex items-center justify-center cursor-help flex-shrink-0">
-                                !
+                              <span className="w-4 h-4 rounded-full bg-blue-600 text-white text-[9px] font-bold flex items-center justify-center cursor-help flex-shrink-0">
+                                i
                               </span>
                               <div className="absolute z-50 left-6 top-full mt-2 w-72
                                 bg-gray-900 dark:bg-gray-950 text-white text-xs rounded-xl shadow-2xl p-3
                                 space-y-1.5 pointer-events-none opacity-0 group-hover:opacity-100
-                                transition-opacity border border-red-800">
-                                <p className="font-bold text-red-400 mb-1.5">
-                                  ⚠ {rowErrs.length} {t("error")}{rowErrs.length > 1 ? "s" : ""}
+                                transition-opacity border border-blue-700">
+                                <p className="font-bold text-blue-300 mb-1.5">
+                                  {rowErrs.length} item{rowErrs.length > 1 ? "s" : ""} to resolve
                                 </p>
                                 {rowErrs.map((e, i) => (
                                   <div key={i} className="flex items-start gap-1.5">
-                                    <span className="text-red-400 mt-0.5">•</span>
+                                    <span className="text-blue-400 mt-0.5">•</span>
                                     <span>
-                                      <span className="font-semibold text-red-300">{e.field}:</span>{" "}
+                                      <span className="font-semibold text-blue-200">{e.field}:</span>{" "}
                                       <span className="text-gray-300">{e.message}</span>
                                     </span>
                                   </div>
@@ -1295,7 +1539,7 @@ const BulkLeadUpload = (): JSX.Element => {
                               </div>
                             </div>
                           )}
-                          <span className={`text-xs ${isInvalid ? "text-red-500 font-medium" : "text-gray-400"}`}>
+                          <span className={`text-xs ${isInvalid ? "text-blue-600 dark:text-blue-400 font-medium" : "text-gray-400"}`}>
                             {globalIdx + 1}
                           </span>
                         </div>
@@ -1326,8 +1570,8 @@ const BulkLeadUpload = (): JSX.Element => {
                                   onChange={(e) =>
                                     setRowDraft((prev) => ({ ...prev, [header]: e.target.value }))
                                   }
-                                  className={`w-full px-2.5 py-1.5 text-xs rounded-lg border bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-cyan-500
-                                    ${hasErr ? "border-red-400 dark:border-red-600" : "border-gray-300 dark:border-gray-700"}`}
+                                  className={`w-full px-2.5 py-1.5 text-xs rounded-lg border bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-blue-500
+                                    ${hasErr ? "border-blue-400 dark:border-blue-500 ring-1 ring-blue-200 dark:ring-blue-800" : "border-gray-300 dark:border-gray-700"}`}
                                 >
                                   <option value="">— Select —</option>
                                   {draftVal && !validVals.includes(draftVal) && (
@@ -1353,8 +1597,8 @@ const BulkLeadUpload = (): JSX.Element => {
                                     if (e.key === "Enter") saveRowEdit(globalIdx);
                                     if (e.key === "Escape") cancelRowEdit();
                                   }}
-                                  className={`w-full px-2.5 py-1.5 text-xs rounded-lg border bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-cyan-500
-                                    ${hasErr ? "border-red-400 dark:border-red-600" : "border-gray-300 dark:border-gray-700"}`}
+                                  className={`w-full px-2.5 py-1.5 text-xs rounded-lg border bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-blue-500
+                                    ${hasErr ? "border-blue-400 dark:border-blue-500 ring-1 ring-blue-200 dark:ring-blue-800" : "border-gray-300 dark:border-gray-700"}`}
                                 />
                               )}
                             </td>
@@ -1418,17 +1662,17 @@ const BulkLeadUpload = (): JSX.Element => {
                             onClick={() => startCellEdit(globalIdx, header)}
                             className={`px-4 py-3 whitespace-nowrap text-sm max-w-[200px] truncate cursor-pointer group/cell transition-colors
                               ${hasErr
-                                ? "text-red-600 dark:text-red-400 font-medium hover:bg-red-100/70 dark:hover:bg-red-900/30"
-                                : "text-gray-700 dark:text-gray-200 hover:bg-cyan-50/60 dark:hover:bg-gray-800"}`}
+                                ? "text-blue-700 dark:text-blue-300 font-medium hover:bg-blue-100/70 dark:hover:bg-blue-900/35"
+                                : "text-gray-700 dark:text-gray-200 hover:bg-blue-50/40 dark:hover:bg-gray-800"}`}
                           >
                             {displayStr !== "" ? (
                               <span className="inline-flex items-center gap-1.5 max-w-full">
-                                <span className={`truncate ${hasErr ? "underline decoration-dotted" : ""}`}>
+                                <span className={`truncate ${hasErr ? "underline decoration-dotted decoration-blue-400" : ""}`}>
                                   {displayStr}
                                 </span>
                                 {hasErr ? (
                                   <span
-                                    className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-red-100 dark:bg-red-900/50 text-red-600 dark:text-red-300 text-[10px] font-semibold flex-shrink-0"
+                                    className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-blue-100 dark:bg-blue-900/50 text-blue-700 dark:text-blue-200 text-[10px] font-semibold flex-shrink-0"
                                     title={errMsg}
                                   >
                                     <Pencil size={9} /> Fix
@@ -1441,7 +1685,7 @@ const BulkLeadUpload = (): JSX.Element => {
                                 )}
                               </span>
                             ) : hasErr ? (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-red-100 dark:bg-red-900/40 text-red-600 dark:text-red-300 italic text-xs">
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-blue-100 dark:bg-blue-900/40 text-blue-700 dark:text-blue-200 italic text-xs">
                                 <Pencil size={10} /> {t("missing")} — edit
                               </span>
                             ) : (
@@ -1486,8 +1730,8 @@ const BulkLeadUpload = (): JSX.Element => {
                                 title="Edit row"
                                 className={`w-7 h-7 flex items-center justify-center rounded-lg transition-all
                                   ${isInvalid
-                                    ? "bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300 hover:bg-amber-200 dark:hover:bg-amber-900/60"
-                                    : "bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400 hover:bg-cyan-50 dark:hover:bg-cyan-900/30 hover:text-cyan-600 dark:hover:text-cyan-400"}`}
+                                    ? "bg-blue-100 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300 hover:bg-blue-200 dark:hover:bg-blue-900/60"
+                                    : "bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400 hover:bg-blue-50 dark:hover:bg-blue-900/30 hover:text-blue-600 dark:hover:text-blue-400"}`}
                               >
                                 <Pencil size={12} />
                               </button>
@@ -1495,10 +1739,7 @@ const BulkLeadUpload = (): JSX.Element => {
                                 type="button"
                                 onClick={() => deleteRow(globalIdx)}
                                 title={t("delete_row")}
-                                className={`w-7 h-7 flex items-center justify-center rounded-lg transition-all
-                                  ${isInvalid
-                                    ? "bg-red-100 dark:bg-red-900/30 text-red-500 hover:bg-red-200 dark:hover:bg-red-900/60"
-                                    : "bg-gray-100 dark:bg-gray-800 text-gray-400 hover:bg-red-50 dark:hover:bg-red-900/20 hover:text-red-500"}`}
+                                className="w-7 h-7 flex items-center justify-center rounded-lg bg-gray-100 dark:bg-gray-800 text-gray-400 hover:bg-red-50 dark:hover:bg-red-900/20 hover:text-red-500 transition-all"
                               >
                                 <FaTrash className="text-[10px]" />
                               </button>
@@ -1531,9 +1772,9 @@ const BulkLeadUpload = (): JSX.Element => {
               <button
                 onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
                 disabled={currentPage === 1}
-                className="px-3 py-1.5 rounded-lg text-sm bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                className="w-8 h-8 flex items-center justify-center rounded-lg text-sm bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
               >
-                ‹
+                <ChevronLeft size={15} />
               </button>
 
               {Array.from({ length: Math.min(5, totalPages) }, (_, i) => {
@@ -1546,10 +1787,10 @@ const BulkLeadUpload = (): JSX.Element => {
                   <button
                     key={i}
                     onClick={() => setCurrentPage(p)}
-                    className={`px-3 py-1.5 rounded-lg text-sm font-medium transition-colors
+                    className={`min-w-8 h-8 px-2.5 rounded-lg text-xs font-medium transition-colors
                       ${currentPage === p
-                        ? "bg-[#01728e] text-white shadow-sm"
-                        : "bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700"}`}
+                        ? "bg-[#01728e] text-white shadow-xs"
+                        : "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700"}`}
                   >
                     {p}
                   </button>
@@ -1559,9 +1800,9 @@ const BulkLeadUpload = (): JSX.Element => {
               <button
                 onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
                 disabled={currentPage === totalPages}
-                className="px-3 py-1.5 rounded-lg text-sm bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                className="w-8 h-8 flex items-center justify-center rounded-lg text-sm bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
               >
-                ›
+                <ChevronRight size={15} />
               </button>
             </div>
           </div>
@@ -1570,21 +1811,21 @@ const BulkLeadUpload = (): JSX.Element => {
 
       {/* ── Submit ── */}
       {parsedData.length > 0 && (
-        <div className="flex justify-end items-center gap-3">
+        <div className="flex justify-end items-center gap-4 pt-1">
           {invalidCount > 0 && (
-            <p className="text-sm text-red-500 dark:text-red-400">
-              {invalidCount} {t("invalid_row_2")}{invalidCount > 1 ? "s" : ""} {t("must_be_fixed_or_removed_before_submitting")}
+            <p className="text-xs font-medium text-blue-600 dark:text-blue-400">
+              {invalidCount} row{invalidCount > 1 ? "s" : ""} in your file need{invalidCount > 1 ? "" : "s"} to be resolved or removed before importing
             </p>
           )}
           <button
             onClick={handleBulkUpload}
             disabled={isUploading || invalidCount > 0}
-            className="flex items-center gap-2 bg-[#01728e] hover:bg-[#015d73] text-white text-sm font-semibold px-6 py-2.5 rounded-lg transition-colors shadow-sm disabled:opacity-50 disabled:cursor-not-allowed"
+            className="inline-flex items-center gap-2 bg-[#01728e] hover:bg-[#015d73] text-white text-sm font-medium px-5 py-2.5 rounded-xl transition-all shadow-sm disabled:opacity-40 disabled:cursor-not-allowed"
           >
-            <FiUpload />
+            <ArrowUpRight size={16} />
             {isUploading
-              ? "Uploading..."
-              : `Create ${parsedData.length} Lead${parsedData.length > 1 ? "s" : ""}`}
+              ? "Importing..."
+              : `Import ${parsedData.length} Lead${parsedData.length > 1 ? "s" : ""}`}
           </button>
         </div>
       )}

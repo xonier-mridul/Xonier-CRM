@@ -1,5 +1,5 @@
 "use client";
-import { Settings2 } from "lucide-react";
+import { Settings2, ChevronDown } from "lucide-react";
 import LeadStatusConfiguration from "./LeadStatusConfiguration";
 import { useLeadStatuses } from "@/src/hooks/useLeadStatuses";
 import React, { JSX, useState, useEffect, useMemo, useRef } from "react";
@@ -74,24 +74,175 @@ const TAB = { ALL: 1, WON: 2, LOST: 3, ASSIGNED: 4 } as const;
 
 const AssignedToPill = ({
   user,
+  showChevron = false,
 }: {
   user: { firstName?: string; lastName?: string } | null | undefined;
+  showChevron?: boolean;
 }) => {
   if (!user)
-    return <span className="text-slate-300 dark:text-slate-600 text-xs">—</span>;
+    return (
+      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700">
+        Unassigned
+        {showChevron && <ChevronDown size={12} className="opacity-70" />}
+      </span>
+    );
   const initials = `${user.firstName?.charAt(0) ?? ""}${user.lastName?.charAt(0) ?? ""}`.toUpperCase();
   const name = `${user.firstName ?? ""} ${user.lastName ?? ""}`.trim();
   return (
     <span
       className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium
         bg-amber-50 dark:bg-amber-900/20 text-amber-700 dark:text-amber-300
-        border border-amber-200 dark:border-amber-700/40 capitalize hover:scale-105"
+        border border-amber-200 dark:border-amber-700/40 capitalize hover:bg-amber-100/80 dark:hover:bg-amber-900/35 transition-colors"
     >
       <span className="w-4 h-4 rounded-full bg-amber-400 dark:bg-amber-500 text-white flex items-center justify-center text-[9px] font-bold shrink-0 ">
         {initials || "?"}
       </span>
       {name || "Unknown"}
+      {showChevron && <ChevronDown size={12} className="opacity-70 ml-0.5" />}
     </span>
+  );
+};
+
+const AssignedToDropdown = ({
+  leadId,
+  assignedUser,
+  assignedUserId,
+  users,
+  isSaving,
+  onChangeAssignee,
+}: {
+  leadId: string;
+  assignedUser: { firstName?: string; lastName?: string } | null | undefined;
+  assignedUserId?: string;
+  users: User[];
+  isSaving: boolean;
+  onChangeAssignee: (leadId: string, newUserId: string | null, wasAssigned: boolean) => Promise<void>;
+}) => {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [coords, setCoords] = useState<{ top: number; left: number }>({ top: 0, left: 0 });
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (
+        menuRef.current &&
+        !menuRef.current.contains(e.target as Node) &&
+        triggerRef.current &&
+        !triggerRef.current.contains(e.target as Node)
+      ) {
+        setOpen(false);
+      }
+    };
+    const handleScroll = () => setOpen(false);
+    document.addEventListener("mousedown", handleOutside);
+    window.addEventListener("scroll", handleScroll, true);
+    return () => {
+      document.removeEventListener("mousedown", handleOutside);
+      window.removeEventListener("scroll", handleScroll, true);
+    };
+  }, [open]);
+
+  const toggleOpen = () => {
+    if (isSaving) return;
+    if (!open && triggerRef.current) {
+      const rect = triggerRef.current.getBoundingClientRect();
+      const dropdownWidth = 240;
+      const left = Math.min(rect.left, window.innerWidth - dropdownWidth - 16);
+      const spaceBelow = window.innerHeight - rect.bottom;
+      const top = spaceBelow < 260 ? Math.max(12, rect.top - 252) : rect.bottom + 6;
+      setCoords({ top, left });
+      setQuery("");
+    }
+    setOpen((prev) => !prev);
+  };
+
+  const filtered = users.filter((u) => {
+    const full = `${u.firstName ?? ""} ${u.lastName ?? ""}`.toLowerCase();
+    return full.includes(query.trim().toLowerCase());
+  });
+
+  return (
+    <div className="relative inline-block">
+      <button
+        ref={triggerRef}
+        type="button"
+        onClick={toggleOpen}
+        disabled={isSaving}
+        title="Click to change assignee"
+        className="cursor-pointer disabled:opacity-60 focus:outline-none"
+      >
+        <AssignedToPill user={assignedUser} showChevron />
+      </button>
+
+      {open && (
+        <div
+          ref={menuRef}
+          style={{ top: coords.top, left: coords.left }}
+          className="fixed z-[9999] w-60 bg-white dark:bg-gray-800 border border-slate-200 dark:border-gray-700 rounded-xl shadow-xl overflow-hidden"
+        >
+          <div className="p-2 border-b border-slate-100 dark:border-gray-700">
+            <input
+              autoFocus
+              type="text"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search user..."
+              className="w-full px-2.5 py-1.5 text-xs rounded-lg bg-slate-50 dark:bg-gray-900 border border-slate-200 dark:border-gray-700 text-slate-700 dark:text-slate-200 focus:outline-none focus:border-[#01728e]"
+            />
+          </div>
+          <div className="max-h-48 overflow-y-auto py-1">
+            {filtered.length > 0 ? (
+              filtered.map((u) => {
+                const isCurrent = assignedUserId === u.id;
+                const initials = `${u.firstName?.charAt(0) ?? ""}${u.lastName?.charAt(0) ?? ""}`.toUpperCase();
+                return (
+                  <button
+                    key={u.id}
+                    type="button"
+                    onClick={async () => {
+                      setOpen(false);
+                      if (isCurrent) return;
+                      await onChangeAssignee(leadId, u.id, Boolean(assignedUserId));
+                    }}
+                    className={`w-full px-3 py-2 text-left text-xs flex items-center justify-between gap-2 transition-colors
+                      ${isCurrent
+                        ? "bg-amber-50/70 dark:bg-amber-900/20 text-amber-800 dark:text-amber-300 font-semibold"
+                        : "text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-gray-700/70"}`}
+                  >
+                    <span className="flex items-center gap-2 truncate capitalize">
+                      <span className="w-5 h-5 rounded-full bg-[#01728e]/15 text-[#01728e] dark:text-cyan-300 flex items-center justify-center text-[10px] font-bold shrink-0">
+                        {initials || "?"}
+                      </span>
+                      <span className="truncate">{`${u.firstName ?? ""} ${u.lastName ?? ""}`.trim()}</span>
+                    </span>
+                    {isCurrent && <FaCheck className="text-amber-500 text-[10px] shrink-0" />}
+                  </button>
+                );
+              })
+            ) : (
+              <p className="px-3 py-3 text-xs text-slate-400 text-center">No users found</p>
+            )}
+          </div>
+          {assignedUserId && (
+            <div className="border-t border-slate-100 dark:border-gray-700 p-1.5">
+              <button
+                type="button"
+                onClick={async () => {
+                  setOpen(false);
+                  await onChangeAssignee(leadId, null, true);
+                }}
+                className="w-full px-2.5 py-1.5 text-left text-xs font-medium text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg transition-colors"
+              >
+                Unassign lead
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
   );
 };
 
@@ -663,6 +814,51 @@ const isIndeterminate =
       } else setErr(["Something went wrong"]);
     } finally {
       setIsReassigning(false);
+    }
+  };
+
+  const [inlineAssigningLeadId, setInlineAssigningLeadId] = useState<string | null>(null);
+
+  const handleInlineAssignChange = async (
+    leadId: string,
+    newUserId: string | null,
+    wasAssigned: boolean
+  ): Promise<void> => {
+    setInlineAssigningLeadId(leadId);
+    try {
+      if (!newUserId) {
+        const res = await LeadService.revokeLeads([leadId]);
+        if (res.status === 200) {
+          toast.success("Lead unassigned successfully");
+          await Promise.all([getAssignedLeadData(), getLeadData()]);
+        }
+      } else if (wasAssigned) {
+        const res = await LeadService.reassignBulkLead({ userId: newUserId, leadsId: [leadId] });
+        if (res.status === 200) {
+          const target = userData.find((u) => u.id === newUserId);
+          const name = target ? `${target.firstName} ${target.lastName}`.trim() : "user";
+          toast.success(`Lead reassigned to ${name}`);
+          await Promise.all([getAssignedLeadData(), getLeadData()]);
+        }
+      } else {
+        const res = await LeadService.assignBulkLead(newUserId, [leadId]);
+        if (res.status === 200) {
+          const target = userData.find((u) => u.id === newUserId);
+          const name = target ? `${target.firstName} ${target.lastName}`.trim() : "user";
+          toast.success(`Lead assigned to ${name}`);
+          await Promise.all([getAssignedLeadData(), getLeadData()]);
+        }
+      }
+    } catch (error) {
+      process.env.NEXT_PUBLIC_ENV === "development" && console.error(error);
+      if (axios.isAxiosError(error)) {
+        const m = extractErrorMessages(error);
+        toast.error(Array.isArray(m) ? m[0] : `${m}`);
+      } else {
+        toast.error("Failed to update assignee");
+      }
+    } finally {
+      setInlineAssigningLeadId(null);
     }
   };
 
@@ -1330,9 +1526,20 @@ const isIndeterminate =
             </td>
           )}
           <td className="px-4 py-3.5">
-            <Link href={`/users/${assignedUserId?.id}`}>
-              <AssignedToPill user={assignedUser} />
-            </Link>
+            {canAssignLeads && (hasPermission(PERMISSIONS.reassignLead) || hasPermission(PERMISSIONS.assignLead)) ? (
+              <AssignedToDropdown
+                leadId={item.id}
+                assignedUser={assignedUser}
+                assignedUserId={assignedUserId?.id}
+                users={userData}
+                isSaving={inlineAssigningLeadId === item.id}
+                onChangeAssignee={handleInlineAssignChange}
+              />
+            ) : (
+              <Link href={`/users/${assignedUserId?.id}`}>
+                <AssignedToPill user={assignedUser} />
+              </Link>
+            )}
           </td>
           <td className="px-4 py-3.5">
             <div className="flex items-center gap-1">
