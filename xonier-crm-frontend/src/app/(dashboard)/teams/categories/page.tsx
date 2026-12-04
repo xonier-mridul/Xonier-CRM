@@ -8,6 +8,9 @@ import extractErrorMessages from "@/src/app/utils/error.utils";
 import { toast } from "react-toastify";
 import { TeamCategoryService } from "@/src/services/teamCategory.service";
 import {
+  DEPARTMENT_ARCHETYPES,
+  DepartmentType,
+  getDepartmentArchetypeMeta,
   TeamCategory,
   TeamCategoryCreatePayload,
 } from "@/src/types/team/team.types";
@@ -51,6 +54,7 @@ const page = (): JSX.Element => {
   const [formData, setFormData] = useState<TeamCategoryCreatePayload>({
     name: "",
     description: "",
+    departmentType: "sales",
   });
   const [showSuccess, setShowSuccess] = useState<string>("")
 
@@ -109,10 +113,10 @@ const page = (): JSX.Element => {
     try {
       const result = await TeamCategoryService.create(formData)
       if (result.status === 201) {
-        setFormData({ name: "", description: "" })
-        toast.success("Category created successfully")
+        setFormData({ name: "", description: "", departmentType: "sales" })
+        toast.success("Department created successfully")
         setIsPopupShow(false)
-        setShowSuccess("Category created successfully")
+        setShowSuccess("Department created successfully")
         await getTeamCategoryData()
         setTimeout(() => { setShowSuccess("") }, 3000);
       }
@@ -142,8 +146,8 @@ const page = (): JSX.Element => {
         const response = await TeamCategoryService.delete(id)
         if (response.status === 200) {
           await getTeamCategoryData()
-          toast.success("Category deleted successfully")
-          setShowSuccess("Category deleted successfully")
+          toast.success("Department deleted successfully")
+          setShowSuccess("Department deleted successfully")
           setTimeout(() => { setShowSuccess("") }, 3000);
         }
       }
@@ -184,7 +188,7 @@ const page = (): JSX.Element => {
             flex flex-col gap-5 shadow-xl"
           >
             <div className="flex justify-between items-center">
-              <h2 className="text-xl font-bold dark:text-white">{t("create_team_category")}</h2>
+              <h2 className="text-xl font-bold dark:text-white">Create Department</h2>
               <button onClick={() => setIsPopupShow(false)}>
                 <FaXmark className="text-xl text-gray-500 hover:text-red-500 cursor-pointer hover:rotate-90 transition-all duration-300" />
               </button>
@@ -192,13 +196,35 @@ const page = (): JSX.Element => {
 
             <form onSubmit={handleSubmit} className="grid grid-cols-1 gap-4">
               <Input
-                label={t("category_name")}
+                label="Department Name"
                 name="name"
-                placeholder={t("e_g_development_team")}
+                placeholder="e.g. Sales, Development, Marketing, HR"
                 value={formData.name}
                 onChange={(e) => setFormData((prev) => ({ ...prev, name: e.target.value }))}
                 required
               />
+              <div className="flex flex-col gap-1.5 w-full">
+                <label htmlFor="departmentType" className="text-sm font-medium text-gray-700 dark:text-gray-200 flex gap-1.5 items-center">
+                  Department Function (Report Profile)
+                  <span className="text-red-500 text-base">*</span>
+                </label>
+                <select
+                  id="departmentType"
+                  name="departmentType"
+                  value={formData.departmentType ?? "sales"}
+                  onChange={(e) => setFormData((prev) => ({ ...prev, departmentType: e.target.value as DepartmentType }))}
+                  className="w-full px-3 py-2.5 rounded-md border bg-white dark:bg-gray-700 text-black dark:text-white border-gray-300 dark:border-gray-300/30 focus:outline-none focus:ring-2 focus:ring-cyan-500 text-sm"
+                >
+                  {DEPARTMENT_ARCHETYPES.map((arch) => (
+                    <option key={arch.value} value={arch.value}>
+                      {arch.label}
+                    </option>
+                  ))}
+                </select>
+                <p className="text-xs text-slate-500 dark:text-slate-300">
+                  {getDepartmentArchetypeMeta(formData.departmentType).reportHint}
+                </p>
+              </div>
               <div className="flex flex-col gap-1 w-full">
                  <label className="text-sm font-medium text-gray-700 dark:text-gray-200 capitalize flex gap-2">
  {t("description_2")}
@@ -286,6 +312,9 @@ const page = (): JSX.Element => {
                     {t("default")}
                   </span>
                 )}
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-white/20 text-white border border-white/30">
+                  {getDepartmentArchetypeMeta(viewData.departmentType).label}
+                </span>
               </div>
             </div>
 
@@ -348,10 +377,10 @@ const page = (): JSX.Element => {
           <div className="flex items-center gap-12 justify-between">
             <div className="flex flex-col gap-2">
               <h2 className="text-xl font-bold dark:text-white text-slate-900 capitalize">
-                {t("all_team_categories")}
+                All Departments
               </h2>
               <p className="text-gray-500 dark:text-gray-400">
-                {t("create_edit_or_remove_team_categories")}
+                Create, edit, or remove departments and configure how each department appears in Reports.
               </p>
             </div>
             <div className="flex items-center gap-6">
@@ -383,11 +412,11 @@ const page = (): JSX.Element => {
                   onClick={() => setIsPopupShow(true)}
                   className="bg-cyan-600 hover:bg-cyan-700 text-white px-5 py-2 rounded-md flex items-center gap-2 cursor-pointer"
                 >
-                  <FiUserPlus /> {t("create_category")}
+                  <FiUserPlus /> Create Department
                 </button>
               ) : (
                 <span className="bg-cyan-400 opacity-89 cursor-not-allowed text-white px-5 py-2 rounded-md flex items-center gap-2">
-                  <FiUserPlus /> {t("create_category")}
+                  <FiUserPlus /> Create Department
                 </span>
               )}
             </div>
@@ -399,6 +428,7 @@ const page = (): JSX.Element => {
               <tr className="w-full border-b-2 border-zinc-300 dark:border-zinc-400  bg-slate-200 dark:bg-gray-800">
                 <th className="p-4 uppercase text-xs text-start text-slate-500 dark:text-slate-300 font-semibold text-nowrap tracking-wide">{t("s_no")}</th>
                 <th className="p-4 uppercase text-xs text-start text-slate-500 dark:text-slate-300 font-semibold text-nowrap tracking-wide">{t("name")}</th>
+                <th className="p-4 uppercase text-xs text-start text-slate-500 dark:text-slate-300 font-semibold text-nowrap tracking-wide">Function</th>
                 <th className="p-4 uppercase text-xs text-start text-slate-500 dark:text-slate-300 font-semibold text-nowrap tracking-wide">{t("description")}</th>
                 <th className="p-4 uppercase text-xs text-start text-slate-500 dark:text-slate-300 font-semibold text-nowrap tracking-wide">{t("created_at")}</th>
                 <th className="p-4 uppercase text-xs text-start text-slate-500 dark:text-slate-300 font-semibold text-nowrap tracking-wide">{t("status")}</th>
@@ -425,6 +455,14 @@ const page = (): JSX.Element => {
                           >
                             {item.name}
                           </div>
+                        </td>
+                        <td className="p-4 whitespace-nowrap">
+                          <span
+                            title={getDepartmentArchetypeMeta(item.departmentType).reportHint}
+                            className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-semibold ${getDepartmentArchetypeMeta(item.departmentType).badgeClass}`}
+                          >
+                            {getDepartmentArchetypeMeta(item.departmentType).shortLabel}
+                          </span>
                         </td>
                         <td className="p-4 first-letter:uppercase max-w-80 truncate">{item.description}</td>
                         <td className="p-4 whitespace-nowrap">{date}</td>
@@ -465,7 +503,7 @@ const page = (): JSX.Element => {
                   })
                 ) : (
                   <tr className="text-center">
-                    <td colSpan={6} className="p-4">{t("user_data_not_found")}</td>
+                    <td colSpan={7} className="p-4">{t("user_data_not_found")}</td>
                   </tr>
                 )
               ) : (
@@ -473,6 +511,7 @@ const page = (): JSX.Element => {
                   <tr key={i} className="text-center animate-pulse">
                     <td className="p-4"><Skeleton width={30} height={30} borderRadius={12} /></td>
                     <td className="p-4"><Skeleton width={140} height={30} borderRadius={12} /></td>
+                    <td className="p-4"><Skeleton width={100} height={26} borderRadius={999} /></td>
                     <td className="p-4"><Skeleton width={140} height={30} borderRadius={12} /></td>
                     <td className="p-4"><Skeleton width={130} height={30} borderRadius={12} /></td>
                     <td className="p-4"><Skeleton width={120} height={30} borderRadius={999} /></td>

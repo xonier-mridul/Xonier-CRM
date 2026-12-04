@@ -32,7 +32,7 @@ const Page = (): JSX.Element => {
   const [totalPages, setTotalPages] = useState<number>(1);
   const [dateRange, setDateRange] = useState<DateRangeFilter | null>(null);
   const [companyData, setCompanyData] = useState<Company | null>(null);
-const [companyLoading, setCompanyLoading] = useState(false);
+  const [companyLoading, setCompanyLoading] = useState(false);
   const [summaryFilter, setSummaryFilter] = useState<SummaryFilter>({
     groupBy: "month",
   });
@@ -40,49 +40,49 @@ const [companyLoading, setCompanyLoading] = useState(false);
   const pageLimit = 20;
   const id: ParamValue = useParams().id;
 
-    const getCompany = async (companyId: string) => {
-  if (!companyId) return;
-  setCompanyLoading(true);
-  try {
-    const result = await CompanyService.getById(companyId);
-    if (result.status === 200) setCompanyData(result.data.data);
-  } catch (error) {
-    process.env.NEXT_PUBLIC_ENV === "development" && console.error(error);
-  } finally {
-    setCompanyLoading(false);
-  }
-};
-
-  
- const getUser = async (userId: ParamValue): Promise<void> => {
-  setIsLoading(true);
-  setErr(null);
-  try {
-    const result = await AuthService.getUserById(userId);
-    if (result.status === 200) {
-      const data = result.data.data;
-      setUserData(data);
-      console.log("dd: ", data)
-      const companyId =
-        typeof data.companyId === "object"
-          ? data.companyId?._id
-          : data.companyId;
-      if (companyId) getCompany(companyId);
+  const getCompany = async (companyId: string) => {
+    if (!companyId) return;
+    setCompanyLoading(true);
+    try {
+      const result = await CompanyService.getById(companyId);
+      if (result.status === 200) setCompanyData(result.data.data);
+    } catch (error) {
+      process.env.NEXT_PUBLIC_ENV === "development" && console.error(error);
+    } finally {
+      setCompanyLoading(false);
     }
-  } catch (error) {
-    process.env.NEXT_PUBLIC_ENV === "development" && console.error(error);
-    setErr(
-      axios.isAxiosError(error)
-        ? extractErrorMessages(error)
-        : ["Something went wrong"]
-    );
-  } finally {
-    setIsLoading(false);
-  }
-};
+  };
 
 
-  
+  const getUser = async (userId: ParamValue): Promise<void> => {
+    setIsLoading(true);
+    setErr(null);
+    try {
+      const result = await AuthService.getUserById(userId);
+      if (result.status === 200) {
+        const data = result.data.data;
+        setUserData(data);
+        console.log("dd: ", data)
+        const companyId =
+          typeof data.companyId === "object"
+            ? (data.companyId?.id ?? data.companyId?._id)
+            : data.companyId;
+        if (companyId) getCompany(companyId);
+      }
+    } catch (error) {
+      process.env.NEXT_PUBLIC_ENV === "development" && console.error(error);
+      setErr(
+        axios.isAxiosError(error)
+          ? extractErrorMessages(error)
+          : ["Something went wrong"]
+      );
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+
+
 
   const fetchActivity = useCallback(
     async (

@@ -26,38 +26,38 @@ import { CompanySelectProps } from "@/src/types/company/company.types";
 import { IoCheckmarkCircle } from "react-icons/io5";
 import { FaRegCircle } from "react-icons/fa";
 import { useTranslation } from "react-i18next";
-import {FormatDate, FormatDateTime} from "../../common/FormateDate"
+import { FormatDate, FormatDateTime } from "../../common/FormateDate"
 import PageLimit from "../../common/PageLimit";
 
 
 
-  const CompanySelect: React.FC<
-    CompanySelectProps & {
-      onScrollEnd?: () => void;
-      isLoading?: boolean;
-      hasMore?: boolean;
-      isFilter?: boolean;
-      selectedCompanyId?: string;
-      onClear?: () => void;
-    }
-  > = ({
-    companyData,
-    company,
-    handleCompanyChange,
-    onScrollEnd,
-    isLoading = false,
-    hasMore = false,
-    isFilter = false,
-    selectedCompanyId,
-    onClear,
-  }) => {
-  const { t } = useTranslation();
+const CompanySelect: React.FC<
+  CompanySelectProps & {
+    onScrollEnd?: () => void;
+    isLoading?: boolean;
+    hasMore?: boolean;
+    isFilter?: boolean;
+    selectedCompanyId?: string;
+    onClear?: () => void;
+  }
+> = ({
+  companyData,
+  company,
+  handleCompanyChange,
+  onScrollEnd,
+  isLoading = false,
+  hasMore = false,
+  isFilter = false,
+  selectedCompanyId,
+  onClear,
+}) => {
+    const { t } = useTranslation();
     const [open, setOpen] = useState(false);
     const [search, setSearch] = useState("");
     const dropdownRef = useRef<HTMLDivElement | null>(null);
     const listRef = useRef<HTMLDivElement | null>(null);
 
-   
+
 
     useEffect(() => {
       const handleOutsideClick = (event: MouseEvent) => {
@@ -94,18 +94,17 @@ import PageLimit from "../../common/PageLimit";
       (item) => item.id === activeId || item.id === activeId,
     );
 
-   
+
 
     return (
       <div className="relative w-full max-w-xs " ref={dropdownRef}>
         <button
           type="button"
           onClick={() => setOpen(!open)}
-          className={`w-full flex items-center justify-between overflow-hidden rounded-xl border px-4 py-2.5 text-sm  transition-all dark:bg-gray-500/30 hover:border-cyan-400 focus:outline-none  ${
-            selectedCompany
+          className={`w-full flex items-center justify-between overflow-hidden rounded-xl border px-4 py-2.5 text-sm  transition-all dark:bg-gray-500/30 hover:border-cyan-400 focus:outline-none  ${selectedCompany
               ? "border-cyan-400 bg-cyan-50 dark:bg-cyan-900/20 text-cyan-700 dark:text-cyan-300"
               : "border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-700 dark:text-white"
-          }`}
+            }`}
         >
           <span className="truncate text-sm ">
             {selectedCompany
@@ -183,11 +182,10 @@ import PageLimit from "../../common/PageLimit";
                         setOpen(false);
                         setSearch("");
                       }}
-                      className={`w-full px-4 py-2.5 text-left text-sm transition-colors flex items-center justify-between ${
-                        isActive
+                      className={`w-full px-4 py-2.5 text-left text-sm transition-colors flex items-center justify-between ${isActive
                           ? "bg-cyan-50 dark:bg-cyan-900/20 text-cyan-700 dark:text-cyan-300 font-semibold"
                           : "text-gray-700 dark:text-gray-200 hover:bg-cyan-50 dark:hover:bg-gray-700"
-                      }`}
+                        }`}
                     >
                       <div className="flex flex-col min-w-0">
                         <span className="truncate">{item.companyName}</span>
@@ -285,7 +283,9 @@ export const UsersTable = ({
   selectedCompanyId,
   companyData,
   handleCompanyChange,
-  checks
+  checks,
+  departments = [],
+  teams = [],
 }: UserTableComponentProps): JSX.Element => {
   const { t } = useTranslation();
   const [selectedcountryCode, setCountryCode] = useState("+91");
@@ -297,7 +297,7 @@ export const UsersTable = ({
 
 
 
-const isPasswordValid = checks.every((check) => check.valid);
+  const isPasswordValid = checks.every((check) => check.valid);
 
 
   const handleLimit = (n: number) => {
@@ -329,7 +329,7 @@ const isPasswordValid = checks.every((check) => check.valid);
 
   // Replace the CompanySelect component and the filter section in the table header:
   const [limitOpen, setLimitOpen] = useState(false);
-const limits = [10, 20, 30, 40];
+  const limits = [10, 20, 30, 40];
 
 
 
@@ -337,18 +337,19 @@ const limits = [10, 20, 30, 40];
     <>
       {isPopupShow && (
         <>
-          <BlurryBackground onClick={() =>
-          {setIsPopupShow(false);
-          setFormData({...emptyForm});
-          } } />
-         <div className="fixed top-[50%] left-1/2 -translate-x-1/2 -translate-y-1/2 bg-white dark:bg-gray-900 p-6 rounded-xl  
+          <BlurryBackground onClick={() => {
+            setIsPopupShow(false);
+            setFormData({ ...emptyForm });
+          }} />
+          <div className="fixed top-[50%] left-1/2 -translate-x-1/2 -translate-y-1/2 bg-white dark:bg-gray-900 p-6 rounded-xl  
          z-[200] flex flex-col gap-5 shadow-xl w-150 min-h-140 ">
             <div className="flex items-center justify-between">
               <h2 className="text-xl font-bold dark:text-white">{t("create_user")}</h2>
               <button
                 className="text-2xl text-gray-500 hover:text-red-500 cursor-pointer hover:rotate-90 transition-all duration-300"
-                onClick={() => {setIsPopupShow(false);
-                    setFormData({...emptyForm});
+                onClick={() => {
+                  setIsPopupShow(false);
+                  setFormData({ ...emptyForm });
 
                 }}
               >
@@ -360,7 +361,7 @@ const limits = [10, 20, 30, 40];
                 label={t("first_name")}
                 type="text"
                 name="firstName"
-                required 
+                required
                 placeholder={t("first_name")}
                 value={formData.firstName}
                 onChange={handleChange}
@@ -369,7 +370,7 @@ const limits = [10, 20, 30, 40];
                 label={t("last_name")}
                 type="text"
                 name="lastName"
-                required 
+                required
                 placeholder={t("last_name")}
                 value={formData.lastName}
                 onChange={handleChange}
@@ -378,7 +379,7 @@ const limits = [10, 20, 30, 40];
                 label={t("email_2")}
                 type="email"
                 name="email"
-                required 
+                required
                 placeholder={t("email_address")}
                 value={formData.email}
                 onChange={handleChange}
@@ -388,43 +389,43 @@ const limits = [10, 20, 30, 40];
                   {t("user_role")}
                 </label>
 
-               {isRoleLoading ? (
-                    <div
-                      className="w-full px-3 py-2 rounded-md border text-[16px]
+                {isRoleLoading ? (
+                  <div
+                    className="w-full px-3 py-2 rounded-md border text-[16px]
                       bg-white dark:bg-gray-700
                       border-gray-300 dark:border-gray-300/30
                       flex items-center justify-between"
-                    >
-                      <span className="text-gray-400 dark:bg-gray-900/30">
-                        {t("loading")}
-                      </span>
+                  >
+                    <span className="text-gray-400 dark:bg-gray-900/30">
+                      {t("loading")}
+                    </span>
 
-                      <div className="w-4 h-4 border-2 border-gray-300 border-t-cyan-500 rounded-full animate-spin" />
-                    </div>
-                  ) : (
-                    <select
-                      onChange={handleUserRoleChange}
-                       value={formData.userRole[0] || ""}
-                      className="w-full px-3 py-2 rounded-md border text-[16px]
+                    <div className="w-4 h-4 border-2 border-gray-300 border-t-cyan-500 rounded-full animate-spin" />
+                  </div>
+                ) : (
+                  <select
+                    onChange={handleUserRoleChange}
+                    value={formData.userRole[0] || ""}
+                    className="w-full px-3 py-2 rounded-md border text-[16px]
                       bg-white dark:bg-gray-700 text-black dark:text-white
                       border-gray-300 dark:border-gray-900/30 outline-none"
-                    >
-                      <option value={t("select_user_role")} className="dark:bg-gray-900/30">
-                        {t("select_user_role")}
-                      </option>
+                  >
+                    <option value={t("select_user_role")} className="dark:bg-gray-900/30">
+                      {t("select_user_role")}
+                    </option>
 
-                      {roleData.map((role) => (
-                        <option
-                          key={role.id}
-                          value={role.id}
-                          hidden={role.code === SUPER_ADMIN_ROLE_CODE}
-                          disabled={role.code === SUPER_ADMIN_ROLE_CODE}
-                        >
-                          {role.name}
-                        </option>
-                      ))}
-                    </select>
-                  )}
+                    {roleData.map((role) => (
+                      <option
+                        key={role.id}
+                        value={role.id}
+                        hidden={role.code === SUPER_ADMIN_ROLE_CODE}
+                        disabled={role.code === SUPER_ADMIN_ROLE_CODE}
+                      >
+                        {role.name}
+                      </option>
+                    ))}
+                  </select>
+                )}
                 {/* {formData.userRole.length > 0 && (
                   <div className="col-span-1 flex flex-wrap gap-2 mt-2">
                     {formData.userRole.map((roleId) => {
@@ -456,8 +457,8 @@ const limits = [10, 20, 30, 40];
                 <label className="text-sm font-medium 
  text-gray-700 dark:text-gray-200 capitalize flex gap-2">
                   {t("phone")}
-  
-    <span className="text-red-500 text-xl">*</span>
+
+                  <span className="text-red-500 text-xl">*</span>
                 </label>
 
                 <div className="flex gap-2">
@@ -505,32 +506,92 @@ const limits = [10, 20, 30, 40];
               />
               <div className="space-y-2 ">
                 <span className="text-sm text-slate-500 dark:text-slate-200">{t("password_criteria")}</span>
-                    {checks.map((check, index) => (
-                      <div
-                        key={index}
-                        className={`flex items-center gap-2 text-sm ${
-                          check.valid? "text-green-600" : "text-gray-400"
-                        }`}
-                      >
-                        {check.valid ? (
-                          <IoCheckmarkCircle className="text-lg" />
-                        ) : (
-                          <FaRegCircle className="text-sm" />
-                        )}
+                {checks.map((check, index) => (
+                  <div
+                    key={index}
+                    className={`flex items-center gap-2 text-sm ${check.valid ? "text-green-600" : "text-gray-400"
+                      }`}
+                  >
+                    {check.valid ? (
+                      <IoCheckmarkCircle className="text-lg" />
+                    ) : (
+                      <FaRegCircle className="text-sm" />
+                    )}
 
-                        <span>{check.label}</span>
-                      </div>
-                    ))}
+                    <span>{check.label}</span>
+                  </div>
+                ))}
               </div>
-           
+
+              {!isAdmin && (departments.length > 0 || teams.length > 0) && (
+                <>
+                  <div className="flex flex-col gap-1">
+                    <label className="text-sm font-medium text-gray-700 dark:text-gray-200">
+                      Department
+                    </label>
+                    <select
+                      value={formData.departmentId || ""}
+                      onChange={(e) => {
+                        const deptId = e.target.value;
+                        setFormData((prev) => {
+                          const currentTeam = teams.find((tm) => tm.id === prev.teamId);
+                          const keepTeam = !deptId || !currentTeam || currentTeam.departmentId === deptId;
+                          return {
+                            ...prev,
+                            departmentId: deptId,
+                            teamId: keepTeam ? prev.teamId : "",
+                          };
+                        });
+                      }}
+                      className="w-full px-3 py-2 text-sm rounded-lg border bg-white dark:bg-gray-900/30 text-black dark:text-white border-gray-300 dark:border-gray-300/30 focus:outline-none focus:ring-2 focus:ring-cyan-500"
+                    >
+                      <option value="">Select department (recommended)</option>
+                      {departments.map((dept) => (
+                        <option key={dept.id} value={dept.id}>
+                          {dept.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="flex flex-col gap-1">
+                    <label className="text-sm font-medium text-gray-700 dark:text-gray-200">
+                      Team <span className="text-xs text-gray-400 font-normal">(Optional)</span>
+                    </label>
+                    <select
+                      value={formData.teamId || ""}
+                      onChange={(e) => {
+                        const teamId = e.target.value;
+                        const picked = teams.find((tm) => tm.id === teamId);
+                        setFormData((prev) => ({
+                          ...prev,
+                          teamId,
+                          departmentId: picked?.departmentId || prev.departmentId || "",
+                        }));
+                      }}
+                      className="w-full px-3 py-2 text-sm rounded-lg border bg-white dark:bg-gray-900/30 text-black dark:text-white border-gray-300 dark:border-gray-300/30 focus:outline-none focus:ring-2 focus:ring-cyan-500"
+                    >
+                      <option value="">No team yet</option>
+                      {teams
+                        .filter((tm) => !formData.departmentId || tm.departmentId === formData.departmentId)
+                        .map((tm) => (
+                          <option key={tm.id} value={tm.id}>
+                            {tm.name}
+                          </option>
+                        ))}
+                    </select>
+                  </div>
+                </>
+              )}
+
               {isAdmin && (
                 <div className="col-span-2 flex flex-col gap-1">
                   <label className="text-sm font-medium 
  text-gray-700 dark:text-gray-200 capitalize flex gap-2">
-                 {t("company")}
-  
-    <span className="text-red-500 text-xl">*</span>
-                  
+                    {t("company")}
+
+                    <span className="text-red-500 text-xl">*</span>
+
                   </label>
                   <CompanySelect
                     companyData={companyData}
@@ -558,7 +619,7 @@ const limits = [10, 20, 30, 40];
                   formData.email === "" ||
                   formData.phone === "" ||
                   formData.password === "" ||
-                  formData.userRole.length <= 0||
+                  formData.userRole.length <= 0 ||
                   !isPasswordValid
                 }
                 className="col-span-2"
@@ -608,14 +669,14 @@ const limits = [10, 20, 30, 40];
           )}
         </div>
         <div className="flex items-center justify-end gap-6">
-         <PageLimit
-           setLimitOpen={setLimitOpen}
-    pageLimit={pageLimit}
-    limitOpen={limitOpen}
-    limits={limits}
-    handleLimit={handleLimit}
+          <PageLimit
+            setLimitOpen={setLimitOpen}
+            pageLimit={pageLimit}
+            limitOpen={limitOpen}
+            limits={limits}
+            handleLimit={handleLimit}
 
-         />
+          />
 
           <div className="bg-slate-50 dark:bg-gray-500/30 px-3 py-2.5 rounded-lg border border-slate-900/10 flex items-center gap-2">
             <IoIosSearch className="text-xl" />
@@ -641,172 +702,191 @@ const limits = [10, 20, 30, 40];
         </div>
       </div>
       <div className="overflow-x-auto rounded-xl">
-      <table className="w-full rounded-xl overflow-hidden text-slate-500 ">
-        <thead className="">
-          <tr className="w-full border-b-2 border-zinc-300 bg-slate-200 dark:bg-gray-900/50">
-            <th className="p-4 uppercase text-xs text-start text-slate-500 dark:text-slate-100">
-              {t("s_no")}
-            </th>
-            <th className=" uppercase text-xs text-start text-slate-500  dark:text-slate-100">
-              {" "}
-              {t("user")}
-            </th>
-            <th className="md:px-0 px-3  uppercase text-xs text-start text-slate-500  dark:text-slate-100">
-              {t("type")}
-            </th>
-            <th className=" uppercase text-xs text-start text-slate-500  dark:text-slate-100 whitespace-nowrap">
-              {t("created_at")}
-            </th>
-            <th className="md:px-0 px-3 uppercase text-xs text-start text-slate-500  dark:text-slate-100">
-              {t("status")}
-            </th>
-            <th className=" uppercase text-xs text-start text-slate-500  dark:text-slate-100 whitespace-nowrap">
-              {t("last_login")}
-            </th>
-            <th className="md:px-0 px-3 uppercase text-xs text-start text-slate-500  dark:text-slate-100">
-              {t("actions")}
-            </th>
-          </tr>
-        </thead>
-        <tbody className="">
-          {!isLoading ? (
-            userData && userData?.length > 0 ? (
-              userData?.map((item, index) => {
+        <table className="w-full rounded-xl overflow-hidden text-slate-500 ">
+          <thead className="">
+            <tr className="w-full border-b-2 border-zinc-300 bg-slate-200 dark:bg-gray-900/50">
+              <th className="p-4 uppercase text-xs text-start text-slate-500 dark:text-slate-100">
+                {t("s_no")}
+              </th>
+              <th className=" uppercase text-xs text-start text-slate-500  dark:text-slate-100">
+                {" "}
+                {t("user")}
+              </th>
+              <th className="md:px-0 px-3  uppercase text-xs text-start text-slate-500  dark:text-slate-100">
+                {t("type")}
+              </th>
+              <th className="px-3 uppercase text-xs text-start text-slate-500 dark:text-slate-100 whitespace-nowrap">
+                Department / Team
+              </th>
+              <th className=" uppercase text-xs text-start text-slate-500  dark:text-slate-100 whitespace-nowrap">
+                {t("created_at")}
+              </th>
+              <th className="md:px-0 px-3 uppercase text-xs text-start text-slate-500  dark:text-slate-100">
+                {t("status")}
+              </th>
+              <th className=" uppercase text-xs text-start text-slate-500  dark:text-slate-100 whitespace-nowrap">
+                {t("last_login")}
+              </th>
+              <th className="md:px-0 px-3 uppercase text-xs text-start text-slate-500  dark:text-slate-100">
+                {t("actions")}
+              </th>
+            </tr>
+          </thead>
+          <tbody className="">
+            {!isLoading ? (
+              userData && userData?.length > 0 ? (
+                userData?.map((item, index) => {
 
-                
-                const rr = index % 2 == 0;
 
-                return (
-                  <tr
-                    className={`${
-                      rr
-                        ? "bg-white dark:bg-gray-900/20 hover:bg-cyan-50 dark:hover:bg-gray-700/50"
-                        : "bg-slate-100/50 dark:bg-slate-900/50 hover:bg-cyan-50 dark:hover:bg-gray-700/50"
-                    } w-full group transition-colors `}
-                    key={item.id}
-                  >
-                    <td className="p-4">{index + 1}</td>
-                    <td>
-                      <Link
-                        href={`/users/${item.id}`}
-                        className="cursor-pointer hover:text-cyan-500 capitalize whitespace-nowrap"
-                      >
-                        {item.firstName} {item.lastName}
-                      </Link>
-                    </td>
-                    <td>
-                      {item.userRole.map((item) => (
-                        <span
-                          key={item.id}
-                          className="bg-green-500 dark:bg-green-600  px-3.5 py-1.5 rounded-lg text-white text-xs tracking-wide md:mx-0   mx-3 whitespace-nowrap "
-                        >
-                          {item.name ? item.name : "Company Admin"}
-                        </span>
-                      ))}
-                    </td>
-                    <td className="whitespace-nowrap ">{FormatDate(item.createdAt)}</td>
-                    <td>
-                      <span
-                        className={`${
-                          item.status === USER_STATUS.ACTIVE
-                            ? "bg-green-100  text-green-500"
-                            : item.status === USER_STATUS.INACTIVE
-                              ? "bg-yellow-100 text-yellow-500"
-                              : item.status === USER_STATUS.DELETED
-                                ? "bg-red-100 text-red-500"
-                                : item.status === USER_STATUS.SUSPENDED
-                                  ? "bg-orange-100 text-orange-500"
-                                  : "bg-gray-100 text-gray-500"
-                        }  rounded-full text-sm font-medium py-1 px-3 flex items-center gap-1 w-fit mx-3 md:mx-0 capitalize`}
-                      >
-                        {" "}
-                        <GoDotFill /> {t(item.status)}
-                      </span>
-                    </td>
-                    <td className='min-w-30'>{FormatDateTime(item?.lastLogin)}</td>
-                    <td>
-                      <div className="flex items-center gap-2 mx-3 md:mx-0">
+                  const rr = index % 2 == 0;
+
+                  return (
+                    <tr
+                      className={`${rr
+                          ? "bg-white dark:bg-gray-900/20 hover:bg-cyan-50 dark:hover:bg-gray-700/50"
+                          : "bg-slate-100/50 dark:bg-slate-900/50 hover:bg-cyan-50 dark:hover:bg-gray-700/50"
+                        } w-full group transition-colors `}
+                      key={item.id}
+                    >
+                      <td className="p-4">{index + 1}</td>
+                      <td>
                         <Link
                           href={`/users/${item.id}`}
-                          className="h-9 w-9 flex items-center justify-center rounded-md cursor-pointer bg-green-100/80 dark:bg-green-50 hover:bg-green-200/70 dark:hover:bg-green-100 text-green-500 hover:scale-104"
+                          className="cursor-pointer hover:text-cyan-500 capitalize whitespace-nowrap"
                         >
-                          <FaRegEye className="text-xl" />
+                          {item.firstName} {item.lastName}
                         </Link>
-                        {item.userRole.some(
-                          (item) => item.code === SUPER_ADMIN_ROLE_CODE,
-                        ) || !hasPermission(PERMISSIONS.updateUser) ? (
-                          <span className="h-9 w-9 flex items-center justify-center rounded-md cursor-not-allowed bg-yellow-200/80 dark:bg-yellow-100 text-yellow-300">
-                            <MdOutlineEdit className="text-xl" />
+                      </td>
+                      <td>
+                        {item.userRole.map((item) => (
+                          <span
+                            key={item.id}
+                            className="bg-green-500 dark:bg-green-600  px-3.5 py-1.5 rounded-lg text-white text-xs tracking-wide md:mx-0   mx-3 whitespace-nowrap "
+                          >
+                            {item.name ? item.name : "Company Admin"}
                           </span>
-                        ) : (
+                        ))}
+                      </td>
+                      <td className="px-3">
+                        <div className="flex flex-wrap items-center gap-1">
+                          {item.departmentName ? (
+                            <span className="inline-flex items-center rounded-full bg-teal-50 dark:bg-teal-900/30 px-2.5 py-0.5 text-xs font-medium text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-800 whitespace-nowrap">
+                              {item.departmentName}
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center rounded-full bg-amber-50 dark:bg-amber-900/20 px-2.5 py-0.5 text-xs font-medium text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800/60 whitespace-nowrap">
+                              Unassigned
+                            </span>
+                          )}
+                          {item.teams && item.teams.length > 0 && (
+                            <span className="text-[11px] text-slate-500 dark:text-slate-400 whitespace-nowrap">
+                              · {item.teams.map((tm) => tm.name).join(", ")}
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                      <td className="whitespace-nowrap ">{FormatDate(item.createdAt)}</td>
+                      <td>
+                        <span
+                          className={`${item.status === USER_STATUS.ACTIVE
+                              ? "bg-green-100  text-green-500"
+                              : item.status === USER_STATUS.INACTIVE
+                                ? "bg-yellow-100 text-yellow-500"
+                                : item.status === USER_STATUS.DELETED
+                                  ? "bg-red-100 text-red-500"
+                                  : item.status === USER_STATUS.SUSPENDED
+                                    ? "bg-orange-100 text-orange-500"
+                                    : "bg-gray-100 text-gray-500"
+                            }  rounded-full text-sm font-medium py-1 px-3 flex items-center gap-1 w-fit mx-3 md:mx-0 capitalize`}
+                        >
+                          {" "}
+                          <GoDotFill /> {t(item.status)}
+                        </span>
+                      </td>
+                      <td className='min-w-30'>{FormatDateTime(item?.lastLogin)}</td>
+                      <td>
+                        <div className="flex items-center gap-2 mx-3 md:mx-0">
                           <Link
-                            href={`/users/update/${item.id}`}
-                            className="h-9 w-9 flex items-center justify-center rounded-md cursor-pointer bg-yellow-200/80 dark:bg-yellow-100 hover:bg-yellow-300/70 dark:hover:bg-yellow-200 text-yellow-500 hover:scale-104"
+                            href={`/users/${item.id}`}
+                            className="h-9 w-9 flex items-center justify-center rounded-md cursor-pointer bg-green-100/80 dark:bg-green-50 hover:bg-green-200/70 dark:hover:bg-green-100 text-green-500 hover:scale-104"
                           >
-                            <MdOutlineEdit className="text-xl" />
+                            <FaRegEye className="text-xl" />
                           </Link>
-                        )}
-                        {item.userRole.some(
-                          (item) => item.code === SUPER_ADMIN_ROLE_CODE,
-                        ) || !hasPermission(PERMISSIONS.deleteUser) ? (
-                          <span className="h-9 w-9 flex items-center justify-center rounded-md cursor-not-allowed bg-red-100 text-red-400  opacity-80">
-                            {" "}
-                            <MdDeleteOutline className="text-xl" />{" "}
-                          </span>
-                        ) : (
-                          <button
-                            onClick={() => handleDelete(item.id)}
-                            className="h-9 w-9 flex items-center justify-center rounded-md cursor-pointer bg-red-100 text-red-500 hover:bg-red-200 hover:scale-104"
-                          >
-                            {" "}
-                            <MdDeleteOutline className="text-xl" />{" "}
-                          </button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })
+                          {item.userRole.some(
+                            (item) => item.code === SUPER_ADMIN_ROLE_CODE,
+                          ) || !hasPermission(PERMISSIONS.updateUser) ? (
+                            <span className="h-9 w-9 flex items-center justify-center rounded-md cursor-not-allowed bg-yellow-200/80 dark:bg-yellow-100 text-yellow-300">
+                              <MdOutlineEdit className="text-xl" />
+                            </span>
+                          ) : (
+                            <Link
+                              href={`/users/update/${item.id}`}
+                              className="h-9 w-9 flex items-center justify-center rounded-md cursor-pointer bg-yellow-200/80 dark:bg-yellow-100 hover:bg-yellow-300/70 dark:hover:bg-yellow-200 text-yellow-500 hover:scale-104"
+                            >
+                              <MdOutlineEdit className="text-xl" />
+                            </Link>
+                          )}
+                          {item.userRole.some(
+                            (item) => item.code === SUPER_ADMIN_ROLE_CODE,
+                          ) || !hasPermission(PERMISSIONS.deleteUser) ? (
+                            <span className="h-9 w-9 flex items-center justify-center rounded-md cursor-not-allowed bg-red-100 text-red-400  opacity-80">
+                              {" "}
+                              <MdDeleteOutline className="text-xl" />{" "}
+                            </span>
+                          ) : (
+                            <button
+                              onClick={() => handleDelete(item.id)}
+                              className="h-9 w-9 flex items-center justify-center rounded-md cursor-pointer bg-red-100 text-red-500 hover:bg-red-200 hover:scale-104"
+                            >
+                              {" "}
+                              <MdDeleteOutline className="text-xl" />{" "}
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
+              ) : (
+                <tr className=" text-center ">
+                  <td colSpan={7} className="p-4">
+                    {t("user_data_not_found")}
+                  </td>
+                </tr>
+              )
             ) : (
-              <tr className=" text-center ">
-                <td colSpan={7} className="p-4">
-                  {t("user_data_not_found")}
-                </td>
-              </tr>
-            )
-          ) : (
-            Array.from({ length: 10 }).map((_, i) => (
-              <tr className=" text-center animate-pulse" key={i}>
-                <td className="p-4">
-                  <Skeleton width={30} height={30} borderRadius={12} />
-                </td>
-                <td className="p-4">
-                  <Skeleton width={140} height={30} borderRadius={12} />
-                </td>
-                <td className="p-4">
-                  <Skeleton width={130} height={30} borderRadius={12} />
-                </td>
-                <td className="p-4">
-                  <Skeleton width={120} height={30} borderRadius={12} />
-                </td>
-                <td className="p-4">
-                  <Skeleton width={100} height={30} borderRadius={999} />
-                </td>
-                <td className="p-4">
-                  <Skeleton width={140} height={30} borderRadius={12} />
-                </td>
-                <td className="p-4">
-                  <div className="flex items-center gap-2">
-                    <Skeleton width={35} height={35} borderRadius={12} />
-                    <Skeleton width={35} height={35} borderRadius={12} />
-                    <Skeleton width={35} height={35} borderRadius={12} />
-                  </div>
-                </td>
-              </tr>
-            ))
-          )}
-        </tbody>
-      </table>
+              Array.from({ length: 10 }).map((_, i) => (
+                <tr className=" text-center animate-pulse" key={i}>
+                  <td className="p-4">
+                    <Skeleton width={30} height={30} borderRadius={12} />
+                  </td>
+                  <td className="p-4">
+                    <Skeleton width={140} height={30} borderRadius={12} />
+                  </td>
+                  <td className="p-4">
+                    <Skeleton width={130} height={30} borderRadius={12} />
+                  </td>
+                  <td className="p-4">
+                    <Skeleton width={120} height={30} borderRadius={12} />
+                  </td>
+                  <td className="p-4">
+                    <Skeleton width={100} height={30} borderRadius={999} />
+                  </td>
+                  <td className="p-4">
+                    <Skeleton width={140} height={30} borderRadius={12} />
+                  </td>
+                  <td className="p-4">
+                    <div className="flex items-center gap-2">
+                      <Skeleton width={35} height={35} borderRadius={12} />
+                      <Skeleton width={35} height={35} borderRadius={12} />
+                      <Skeleton width={35} height={35} borderRadius={12} />
+                    </div>
+                  </td>
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
       </div>
       <Pagination
         currentPage={currentPage}

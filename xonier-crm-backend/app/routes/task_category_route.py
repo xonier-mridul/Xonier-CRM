@@ -16,13 +16,13 @@ async def create_task_category(request: Request, payload: CreateTaskCategorySche
  
  
 @router.get("/all", status_code=200, dependencies=[Depends(dependencies.authorized), Depends(dependencies.company_active),
-Depends(dependencies.company_context), Depends(dependencies.feature_access(FEATURE.TASK)), Depends(dependencies.permissions(["taskCategory:read"]))])
+Depends(dependencies.company_context), Depends(dependencies.feature_access(FEATURE.TASK)), Depends(dependencies.permissions(["taskCategory:read", "task:read", "task:create", "task:update", "task:statusChange", "taskStatus:read", "taskStatus:create", "taskStatus:update"]))])
 async def get_all_task_categories(request: Request):
     return await controller.get_all_task_categories(request)
  
  
 @router.get("/{id}", status_code=200, dependencies=[Depends(dependencies.authorized), Depends(dependencies.company_active),
-Depends(dependencies.company_context), Depends(dependencies.feature_access(FEATURE.TASK)), Depends(dependencies.permissions(["taskCategory:read"]))])
+Depends(dependencies.company_context), Depends(dependencies.feature_access(FEATURE.TASK)), Depends(dependencies.permissions(["taskCategory:read", "task:read", "task:create", "task:update", "task:statusChange", "taskStatus:read", "taskStatus:create", "taskStatus:update"]))])
 async def get_task_category_by_id(request: Request, id: str):
     return await controller.get_task_category_by_id(request, id)
  

@@ -16,6 +16,8 @@ import { ParamValue } from "next/dist/server/request/params";
 import UserUpdate from "@/src/components/pages/users/UserUpdate";
 import { toast } from "react-toastify";
 import { RoleService } from "@/src/services/role.service";
+import { TeamCategoryService } from "@/src/services/teamCategory.service";
+import { TeamService } from "@/src/services/team.service";
 import ConfirmPopup from "@/src/components/ui/ConfirmPopup";
 import { useDispatch, useSelector } from "react-redux";
 import { RootState } from "@/src/store";
@@ -40,8 +42,10 @@ const page = (): JSX.Element => {
   const [companyLoading, setCompanyLoading] = useState<boolean>(false);
   const [companyPage, setCompanyPage] = useState<number>(1);
   const [companyHasMore, setCompanyHasMore] = useState<boolean>(true);
+  const [departments, setDepartments] = useState<Array<{ id: string; name: string }>>([]);
+  const [teams, setTeams] = useState<Array<{ id: string; name: string; departmentId?: string }>>([]);
 
-  
+
 
   const [statusData, setStatusData] = useState<UserStatusPayload>({
     status: "",
@@ -59,6 +63,8 @@ const page = (): JSX.Element => {
     phone: "",
     userRole: [],
     companyId: "",
+    departmentId: "",
+    teamId: "",
   });
 
   const params: ParamValue = useParams().id;
@@ -100,10 +106,10 @@ const page = (): JSX.Element => {
     if (!companyHasMore || companyLoading) return;
     const next = companyPage + 1;
     setCompanyPage(next);
-    if(auth.isAdmin){
+    if (auth.isAdmin) {
       getCompanyData(next);
     }
-    
+
   }, [companyHasMore, companyLoading, companyPage, getCompanyData]);
 
   const getRoleData = async () => {
@@ -115,36 +121,37 @@ const page = (): JSX.Element => {
       process.env.NEXT_PUBLIC_ENV === "development" && console.error(error);
       // if (axios.isAxiosError(error)) setErr(extractErrorMessages(error));
       // else setErr(["Something went wrong"]);
-    }finally{
+    } finally {
       setIsRoleLoading(false)
     }
   };
 
-   const checks:passwordCheck[]=[
-          {label:'At least 8 characters',
-            valid: passwordData.password.length>=8,
-          },
-          {
-            label:'At least One uppercase letter',
-            valid: /[A-Z]/.test(passwordData.password),
-    
-          },
-           {
-            label:'At least One lowercase letter',
-            valid:/[a-z]/.test(passwordData.password),
-    
-          },
-           {
-            label:'At least One number',
-            valid:/[0-9]/.test(passwordData.password),
-    
-          },
-           {
-            label:'At least One special character',
-            valid: /[!@#$%^&*(),.?":{}|<>]/.test(passwordData.password),
-    
-          },
-        ]
+  const checks: passwordCheck[] = [
+    {
+      label: 'At least 8 characters',
+      valid: passwordData.password.length >= 8,
+    },
+    {
+      label: 'At least One uppercase letter',
+      valid: /[A-Z]/.test(passwordData.password),
+
+    },
+    {
+      label: 'At least One lowercase letter',
+      valid: /[a-z]/.test(passwordData.password),
+
+    },
+    {
+      label: 'At least One number',
+      valid: /[0-9]/.test(passwordData.password),
+
+    },
+    {
+      label: 'At least One special character',
+      valid: /[!@#$%^&*(),.?":{}|<>]/.test(passwordData.password),
+
+    },
+  ]
 
   const user = async (): Promise<void> => {
     setIsLoading(true);
@@ -159,7 +166,12 @@ const page = (): JSX.Element => {
           email: resultData?.email ?? "",
           phone: resultData?.phone ?? "",
           userRole: resultData?.userRole?.map((item: any) => item.id) ?? [],
-          companyId: resultData?.companyId?._id ?? resultData?.companyId ?? "",
+          companyId:
+            typeof resultData?.companyId === "object"
+              ? (resultData?.companyId?.id ?? resultData?.companyId?._id ?? "")
+              : (resultData?.companyId ?? ""),
+          departmentId: resultData?.departmentId ?? "",
+          teamId: resultData?.teams?.[0]?.id ?? "",
         });
         setStatusData({ status: resultData?.status ?? "" });
       }
@@ -172,10 +184,44 @@ const page = (): JSX.Element => {
     }
   };
 
+  const getOrgOptions = async () => {
+    try {
+      const [deptRes, teamRes] = await Promise.allSettled([
+        TeamCategoryService.getAllWithoutPagination(),
+        TeamService.getAll({ page: 1, limit: 100, search: "" }),
+      ]);
+      if (deptRes.status === "fulfilled" && deptRes.value?.status === 200) {
+        const list = deptRes.value.data?.data ?? [];
+        setDepartments(
+          list.map((d: any) => ({ id: d.id ?? d._id, name: d.name })).filter((d: any) => d.id)
+        );
+      }
+      if (teamRes.status === "fulfilled" && teamRes.value?.status === 200) {
+        const raw = teamRes.value.data?.data;
+        const list = Array.isArray(raw) ? raw : raw?.data ?? [];
+        setTeams(
+          list
+            .map((t: any) => ({
+              id: t.id ?? t._id,
+              name: t.name,
+              departmentId:
+                typeof t.category === "object"
+                  ? (t.category?.id ?? t.category?._id ?? "")
+                  : (t.category ?? ""),
+            }))
+            .filter((t: any) => t.id)
+        );
+      }
+    } catch {
+      // Optional metadata
+    }
+  };
+
   useEffect(() => {
     user();
     getRoleData();
-    if(auth.isAdmin){
+    getOrgOptions();
+    if (auth.isAdmin) {
 
       getCompanyData(1);
     }
@@ -242,7 +288,7 @@ const page = (): JSX.Element => {
     setStatusLoading(true);
     setStatusErr("");
     try {
-      const {isConfirmed} = await ConfirmPopup({
+      const { isConfirmed } = await ConfirmPopup({
         title: "Are you sure",
         text: `Are you sure to change ${formData.firstName} ${formData.lastName} status to ${statusData.status}?`,
         btnTxt: "Yes, Change",
@@ -278,7 +324,7 @@ const page = (): JSX.Element => {
         );
         return;
       }
-      const {isConfirmed} = await ConfirmPopup({
+      const { isConfirmed } = await ConfirmPopup({
         title: "Are you sure",
         text: `Are you sure to update ${formData.firstName} ${formData.lastName} password`,
         btnTxt: "Yes, Update Password",
@@ -304,11 +350,11 @@ const page = (): JSX.Element => {
     }
   };
 
-  console.log("auth :",auth.user?.userRole[0].code)
-  
- const isCompanyAdmin = auth.user?.userRole?.some(
-  (role) => role.code === "COMPANY_ADMIN"
-);
+  console.log("auth :", auth.user?.userRole[0].code)
+
+  const isCompanyAdmin = auth.user?.userRole?.some(
+    (role) => role.code === "COMPANY_ADMIN"
+  );
 
   return (
     <div>
@@ -340,6 +386,8 @@ const page = (): JSX.Element => {
         companyHasMore={companyHasMore}
         onCompanyScrollEnd={handleCompanyScrollEnd}
         checks={checks}
+        departments={departments}
+        teams={teams}
       />
     </div>
   );

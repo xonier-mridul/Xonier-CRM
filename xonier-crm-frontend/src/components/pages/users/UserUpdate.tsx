@@ -18,14 +18,16 @@ interface ExtendedUserUpdatePageProps extends UserUpdatePageProps {
   onCompanyScrollEnd: () => void;
   companyHasMore: boolean;
   isAdmin: boolean;
-  isRoleLoading:boolean;
-  isCompanyAdmin:boolean | undefined;
+  isRoleLoading: boolean;
+  isCompanyAdmin: boolean | undefined;
   formData: any;
   handleChange: any;
-  checks:passwordCheck[]
+  checks: passwordCheck[];
+  departments?: Array<{ id: string; name: string }>;
+  teams?: Array<{ id: string; name: string; departmentId?: string }>;
 }
 
-const  UserUpdate = ({
+const UserUpdate = ({
   isCompanyAdmin,
   isRoleLoading,
   formData,
@@ -52,7 +54,9 @@ const  UserUpdate = ({
   companyLoading,
   onCompanyScrollEnd,
   companyHasMore,
-  checks
+  checks,
+  departments = [],
+  teams = [],
 }: ExtendedUserUpdatePageProps) => {
   const { t } = useTranslation();
   const companyDropdownRef = useRef<HTMLDivElement>(null);
@@ -106,7 +110,7 @@ const  UserUpdate = ({
     } as React.ChangeEvent<HTMLInputElement>);
   };
 
- const isPasswordValid = checks.every((check) => check.valid);
+  const isPasswordValid = checks.every((check) => check.valid);
 
 
   return (
@@ -185,8 +189,8 @@ const  UserUpdate = ({
                 </div>
               )}
 
-             {(isAdmin || isCompanyAdmin )&&
-                (!isRoleLoading  ? (
+              {(isAdmin || isCompanyAdmin) &&
+                (!isRoleLoading ? (
                   <div className="flex flex-col gap-1 w-full">
                     <label className="text-sm font-medium text-gray-700 dark:text-gray-200">
                       {t("user_role")}
@@ -235,24 +239,82 @@ const  UserUpdate = ({
                   </div>
                 ) : (
                   <div className="flex flex-col gap-1">
-                  <label className="text-sm font-medium text-gray-700 dark:text-gray-200">
-                    {t("user_role")}
-                  </label>
+                    <label className="text-sm font-medium text-gray-700 dark:text-gray-200">
+                      {t("user_role")}
+                    </label>
 
-                  <div className="px-3 py-2 border border-slate-200 rounded-md flex items-center gap-2">
-                    <span className="w-2 h-2 rounded-full bg-blue-400 animate-pulse"></span>
-                    <span className="text-sm text-gray-500 dark:text-gray-400">
-                      Loading...
-                    </span>
-                    
+                    <div className="px-3 py-2 border border-slate-200 rounded-md flex items-center gap-2">
+                      <span className="w-2 h-2 rounded-full bg-blue-400 animate-pulse"></span>
+                      <span className="text-sm text-gray-500 dark:text-gray-400">
+                        Loading...
+                      </span>
+
+                    </div>
                   </div>
-                </div>
 
                 ))}
 
 
-              
-              
+
+
+              {!isAdmin && !isLoading && (departments.length > 0 || teams.length > 0) && (
+                <>
+                  <div className="flex flex-col gap-1 w-full">
+                    <label className="text-sm font-medium text-gray-700 dark:text-gray-200">
+                      Department
+                    </label>
+                    <select
+                      name="departmentId"
+                      value={formData.departmentId || ""}
+                      onChange={(e) => {
+                        const deptId = e.target.value;
+                        handleChange({ target: { name: "departmentId", value: deptId } });
+                        const currentTeam = teams.find((tm) => tm.id === formData.teamId);
+                        if (deptId && currentTeam && currentTeam.departmentId !== deptId) {
+                          handleChange({ target: { name: "teamId", value: "" } });
+                        }
+                      }}
+                      className="w-full px-3 py-2 rounded-md border bg-white dark:bg-gray-700 text-black dark:text-white border-gray-300 dark:border-gray-300/30 focus:outline-none focus:ring-2 focus:ring-cyan-500"
+                    >
+                      <option value="">Unassigned</option>
+                      {departments.map((dept) => (
+                        <option key={dept.id} value={dept.id}>
+                          {dept.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="flex flex-col gap-1 w-full">
+                    <label className="text-sm font-medium text-gray-700 dark:text-gray-200">
+                      Team <span className="text-xs text-gray-400 font-normal">(Optional)</span>
+                    </label>
+                    <select
+                      name="teamId"
+                      value={formData.teamId || ""}
+                      onChange={(e) => {
+                        const teamId = e.target.value;
+                        handleChange({ target: { name: "teamId", value: teamId } });
+                        const picked = teams.find((tm) => tm.id === teamId);
+                        if (picked?.departmentId && !formData.departmentId) {
+                          handleChange({ target: { name: "departmentId", value: picked.departmentId } });
+                        }
+                      }}
+                      className="w-full px-3 py-2 rounded-md border bg-white dark:bg-gray-700 text-black dark:text-white border-gray-300 dark:border-gray-300/30 focus:outline-none focus:ring-2 focus:ring-cyan-500"
+                    >
+                      <option value="">No team selected</option>
+                      {teams
+                        .filter((tm) => !formData.departmentId || tm.departmentId === formData.departmentId)
+                        .map((tm) => (
+                          <option key={tm.id} value={tm.id}>
+                            {tm.name}
+                          </option>
+                        ))}
+                    </select>
+                  </div>
+                </>
+              )}
+
               {isAdmin && (!isLoading ? (
                 <div className="flex flex-col gap-1 w-full" ref={companyDropdownRef}>
                   <label className="text-sm font-medium text-gray-700 dark:text-gray-200 capitalize">
@@ -338,11 +400,10 @@ const  UserUpdate = ({
                                   <button
                                     type="button"
                                     onClick={() => handleCompanySelect(id)}
-                                    className={`w-full text-left px-4 py-2.5 text-sm transition-colors flex items-center justify-between ${
-                                      isSelected
+                                    className={`w-full text-left px-4 py-2.5 text-sm transition-colors flex items-center justify-between ${isSelected
                                         ? "bg-cyan-50 dark:bg-cyan-900/20 text-cyan-700 dark:text-cyan-300"
                                         : "text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700"
-                                    }`}
+                                      }`}
                                   >
                                     <div className="flex flex-col min-w-0">
                                       <span className="font-medium truncate">
@@ -532,27 +593,26 @@ const  UserUpdate = ({
                 value={passwordData.confirmPassword}
                 placeholder={t("confirm_password")}
               />
-                <div className="space-y-2 ">
-                    <span className="text-sm font-medium text-gray-700 dark:text-gray-200 capitalize">{t("password_criteria")}</span>
-                    <div className="grid grid-cols-3">
-                        {checks.map((check, index) => (
-                          <div
-                            key={index}
-                            className={`flex items-center gap-2 text-sm ${
-                              check.valid? "text-green-600" : "text-gray-400"
-                            }`}
-                          >
-                            {check.valid ? (
-                              <IoCheckmarkCircle className="text-lg" />
-                            ) : (
-                              <FaRegCircle className="text-sm" />
-                            )}
-    
-                            <span>{check.label}</span>
-                          </div>
-                        ))}
-                        </div>
-                  </div>
+              <div className="space-y-2 ">
+                <span className="text-sm font-medium text-gray-700 dark:text-gray-200 capitalize">{t("password_criteria")}</span>
+                <div className="grid grid-cols-3">
+                  {checks.map((check, index) => (
+                    <div
+                      key={index}
+                      className={`flex items-center gap-2 text-sm ${check.valid ? "text-green-600" : "text-gray-400"
+                        }`}
+                    >
+                      {check.valid ? (
+                        <IoCheckmarkCircle className="text-lg" />
+                      ) : (
+                        <FaRegCircle className="text-sm" />
+                      )}
+
+                      <span>{check.label}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
               {passErr && (
                 <div className="flex w-full items-center justify-end">
                   <p className="text-red-500 text-sm">{passErr}</p>

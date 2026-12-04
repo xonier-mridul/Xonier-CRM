@@ -77,6 +77,10 @@ export const AuthService = {
     api.put(`/auth/update/${id}`, payload),
   updateStatus: (id: ParamValue, statusPayload: UserStatusPayload) =>
     api.patch(`/auth/update-status/${id}`, statusPayload),
+  assignDepartment: (
+    id: string,
+    payload: { departmentId?: string | null; teamId?: string | null },
+  ) => api.patch(`/auth/user/${id}/department`, payload),
   changePassword: (data: changePasswordPayload) =>
     api.patch("/auth/reset-password", data),
   changePasswordByAdmin: (

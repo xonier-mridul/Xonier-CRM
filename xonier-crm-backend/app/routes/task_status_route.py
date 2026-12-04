@@ -21,19 +21,19 @@ async def bulk_create_task_statuses(request: Request, payload: BulkCreateTaskSta
 
  
 @router.get("/all", status_code=200, dependencies=[Depends(dependencies.authorized), Depends(dependencies.company_active),
-Depends(dependencies.company_context), Depends(dependencies.feature_access(FEATURE.TASK)), Depends(dependencies.permissions(["taskStatus:read"]))])
+Depends(dependencies.company_context), Depends(dependencies.feature_access(FEATURE.TASK)), Depends(dependencies.permissions(["taskStatus:read", "task:read", "task:create", "task:update", "task:statusChange"]))])
 async def get_all_task_statuses(request: Request):
     return await controller.get_all_task_statuses(request)
  
  
 @router.get("/by-category/{category_id}", status_code=200, dependencies=[Depends(dependencies.authorized), Depends(dependencies.company_active),
-Depends(dependencies.company_context), Depends(dependencies.feature_access(FEATURE.TASK)), Depends(dependencies.permissions(["taskStatus:read"]))])
+Depends(dependencies.company_context), Depends(dependencies.feature_access(FEATURE.TASK)), Depends(dependencies.permissions(["taskStatus:read", "task:read", "task:create", "task:update", "task:statusChange"]))])
 async def get_statuses_by_category(request: Request, category_id: str):
     return await controller.get_statuses_by_category(request, category_id)
  
  
 @router.get("/{status_id}", status_code=200, dependencies=[Depends(dependencies.authorized), Depends(dependencies.company_active),
-Depends(dependencies.company_context), Depends(dependencies.feature_access(FEATURE.TASK)), Depends(dependencies.permissions(["taskStatus:read"]))])
+Depends(dependencies.company_context), Depends(dependencies.feature_access(FEATURE.TASK)), Depends(dependencies.permissions(["taskStatus:read", "task:read", "task:create", "task:update", "task:statusChange"]))])
 async def get_task_status_by_id(request: Request, status_id: str):
     return await controller.get_task_status_by_id(request, status_id)
  

@@ -4,13 +4,14 @@ import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useSelector } from "react-redux";
 import axios from "axios";
-import { ArrowLeft, BadgeCheck, ChevronLeft, ChevronRight, Inbox, Mail, Paperclip, Loader2, PenLine, RefreshCw, Reply, Search, Send, Unplug, X } from "lucide-react";
+import { ArrowLeft, BadgeCheck, ChevronLeft, ChevronRight, FileText, Inbox, Mail, Paperclip, Loader2, PenLine, RefreshCw, Reply, Search, Send, Unplug, X } from "lucide-react";
 import api from "@/src/lib/axios";
 import { RootState } from "@/src/store";
 import { usePermissions } from "@/src/hooks/usePermissions";
 import { PERMISSIONS } from "@/src/constants/enum";
 import ConfirmPopup from "@/src/components/ui/ConfirmPopup";
 import EmailBody from "./EmailBody";
+import TemplatesPage from "../templates/page";
 
 type Connection = { provider?: "google" | "microsoft"; providers: { google: boolean; microsoft: boolean }; configured: boolean; connected: boolean; inboxGranted: boolean; accountEmail?: string; needsReconnect: boolean; canViewCompany: boolean };
 type History = { id: string; from_email: string; to_emails: string[]; cc_emails?: string[]; subject: string; text_body: string; status: string; provider: string; gmailOutcome: string; created_at: string; error_message?: string; attachments?: { name: string; size: number }[] };
@@ -26,7 +27,8 @@ function MailWorkspace() {
   const search = useSearchParams();
   const { hasPermission } = usePermissions();
   const [connection, setConnection] = useState<Connection | null>(null);
-  const [mailView, setMailView] = useState<"mailbox" | "history">("mailbox");
+  const [mailView, setMailView] = useState<"mailbox" | "history" | "templates">("mailbox");
+  const canViewTemplates = hasPermission(PERMISSIONS.readTemplate) || hasPermission(PERMISSIONS.createTemplate);
   const [mailboxRevision, setMailboxRevision] = useState(0);
   const [historyByScope, setHistoryByScope] = useState<{ personal?: History[]; company?: History[] }>({});
   const [company, setCompany] = useState(false);
@@ -191,6 +193,9 @@ function MailWorkspace() {
           <div className="flex items-center gap-1">
             <button type="button" aria-pressed={mailView === "mailbox"} onClick={() => setMailView("mailbox")} className="rounded-t-lg border-b-2 border-transparent px-3 py-2 text-sm font-medium text-slate-500 transition aria-pressed:border-cyan-700 aria-pressed:text-cyan-800 dark:text-slate-400 dark:aria-pressed:text-cyan-300"><span className="inline-flex items-center gap-2"><Inbox size={15} />Gmail mailbox</span></button>
             <button type="button" aria-pressed={mailView === "history"} onClick={() => setMailView("history")} className="rounded-t-lg border-b-2 border-transparent px-3 py-2 text-sm font-medium text-slate-500 transition aria-pressed:border-cyan-700 aria-pressed:text-cyan-800 dark:text-slate-400 dark:aria-pressed:text-cyan-300"><span className="inline-flex items-center gap-2"><Mail size={15} />CRM history</span></button>
+            {canViewTemplates && (
+              <button type="button" aria-pressed={mailView === "templates"} onClick={() => setMailView("templates")} className="rounded-t-lg border-b-2 border-transparent px-3 py-2 text-sm font-medium text-slate-500 transition aria-pressed:border-cyan-700 aria-pressed:text-cyan-800 dark:text-slate-400 dark:aria-pressed:text-cyan-300"><span className="inline-flex items-center gap-2"><FileText size={15} />Templates</span></button>
+            )}
           </div>
           <button type="button" onClick={() => openComposer()} className="inline-flex items-center gap-2 rounded-lg bg-cyan-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-cyan-800"><PenLine size={15} />Compose</button>
         </nav>
@@ -211,6 +216,11 @@ function MailWorkspace() {
         <div className="max-h-[620px] divide-y divide-slate-100 overflow-y-auto dark:divide-slate-700">{history?.map(mail => <button key={mail.id} onClick={() => setSelected(mail)} className="block w-full px-4 py-3.5 text-left transition-colors hover:bg-slate-50 dark:hover:bg-slate-700/40 sm:px-5"><div className="flex items-start justify-between gap-3"><p className="truncate text-sm font-medium text-slate-800 dark:text-slate-100">{mail.subject}</p><span className={`shrink-0 text-xs font-medium ${mail.status === "sent" ? "text-emerald-700 dark:text-emerald-300" : "text-amber-700 dark:text-amber-300"}`}>{mail.gmailOutcome === "unknown" || mail.gmailOutcome === "sending" ? "Check Sent folder" : mail.status}</span></div><p className="mt-1 truncate text-xs text-slate-500">{mail.provider === "microsoft" ? "Microsoft" : "Google"} · To: {mail.to_emails.join(", ")}{company ? ` · From: ${mail.from_email}` : ""}</p><p className="mt-1 text-[11px] text-slate-400">{new Date(mail.created_at).toLocaleString()}</p></button>)}</div>
         <p className="border-t border-slate-100 px-4 py-2.5 text-[11px] text-slate-400 dark:border-slate-700 sm:px-5">Sent means your provider accepted the email; it does not confirm delivery or reading.</p>
       </section>
+        )}
+        {mailView === "templates" && canViewTemplates && (
+          <div className="min-w-0">
+            <TemplatesPage />
+          </div>
         )}
         </div>
         {composeOpen && (

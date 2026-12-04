@@ -296,6 +296,19 @@ class AuthController:
 
         except AppException as e:
             raise e
+
+    async def assign_department(self, request: Request, userId: str, payload: Dict[str, Any]):
+        try:
+            user = request.state.user
+            result = await self.service.assign_department(
+                user_id=userId,
+                actor=user,
+                department_id=payload.get("departmentId"),
+                team_id=payload.get("teamId"),
+            )
+            return successResponse(200, "User department updated successfully", result)
+        except AppException as e:
+            raise e
     
     async def logout(self, request: Request, response: Response):
         try:

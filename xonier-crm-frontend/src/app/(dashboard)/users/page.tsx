@@ -9,6 +9,8 @@ import { AuthService } from "@/src/services/auth.service";
 import { toast } from "react-toastify";
 import ConfirmPopup from "@/src/components/ui/ConfirmPopup";
 import { RoleService } from "@/src/services/role.service";
+import { TeamCategoryService } from "@/src/services/teamCategory.service";
+import { TeamService } from "@/src/services/team.service";
 import CompanyService from "@/src/services/company.service";
 import { Company } from "@/src/types/company/company.types";
 import { useSelector } from "react-redux";
@@ -34,6 +36,8 @@ const page = (): JSX.Element => {
   const [companyData, setCompanyData] = useState<Company[]>([]);
   const [companyPage, setCompanyPage] = useState<number>(1);
   const [companyHasMore, setCompanyHasMore] = useState<boolean>(true);
+  const [departments, setDepartments] = useState<Array<{ id: string; name: string }>>([]);
+  const [teams, setTeams] = useState<Array<{ id: string; name: string; departmentId?: string }>>([]);
     const Empty_form:RegisterPayload={
           firstName: "",
           lastName: "",
@@ -43,6 +47,8 @@ const page = (): JSX.Element => {
           confirmPassword: "",
           userRole: [],
           companyId: "",
+          departmentId: "",
+          teamId: "",
         }
 
 
@@ -184,8 +190,42 @@ const page = (): JSX.Element => {
     }));
   };
 
+  const getOrgOptions = async () => {
+    try {
+      const [deptRes, teamRes] = await Promise.allSettled([
+        TeamCategoryService.getAllWithoutPagination(),
+        TeamService.getAll({ page: 1, limit: 100, search: "" }),
+      ]);
+      if (deptRes.status === "fulfilled" && deptRes.value?.status === 200) {
+        const list = deptRes.value.data?.data ?? [];
+        setDepartments(
+          list.map((d: any) => ({ id: d.id ?? d._id, name: d.name })).filter((d: any) => d.id)
+        );
+      }
+      if (teamRes.status === "fulfilled" && teamRes.value?.status === 200) {
+        const raw = teamRes.value.data?.data;
+        const list = Array.isArray(raw) ? raw : raw?.data ?? [];
+        setTeams(
+          list
+            .map((t: any) => ({
+              id: t.id ?? t._id,
+              name: t.name,
+              departmentId:
+                typeof t.category === "object"
+                  ? (t.category?.id ?? t.category?._id ?? "")
+                  : (t.category ?? ""),
+            }))
+            .filter((t: any) => t.id)
+        );
+      }
+    } catch {
+      // Optional metadata; ignore if user lacks team read permissions
+    }
+  };
+
   useEffect(() => {
     getRoleData();
+    getOrgOptions();
   }, []);
 
   useEffect(() => {
@@ -292,6 +332,8 @@ const checks:passwordCheck[]=[
         onCompanyScrollEnd={handleCompanyScrollEnd}
         selectedCompanyId={selectedCompanyId}
         checks={checks}
+        departments={departments}
+        teams={teams}
 
       />
     </div>

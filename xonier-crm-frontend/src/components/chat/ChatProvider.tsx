@@ -72,7 +72,7 @@ function ChatSession({ children }: { children: React.ReactNode }) {
     const seen = new Set<string>();
     const sync = () => {
       clearTimeout(refreshTimer);
-      refreshTimer = setTimeout(() => { if (!stopped) void refresh().catch(() => {}); }, 300);
+      refreshTimer = setTimeout(() => { if (!stopped) void refresh().catch(() => { }); }, 300);
     };
     const connect = async () => {
       if (stopped) return;
@@ -137,7 +137,7 @@ function ChatSession({ children }: { children: React.ReactNode }) {
     };
     void initialize();
     const interval = setInterval(() => {
-      if (document.visibilityState === "visible") void refresh().catch(() => {});
+      if (document.visibilityState === "visible") void refresh().catch(() => { });
     }, 15000);
     const wake = () => {
       if (document.visibilityState !== "visible") return;
@@ -190,12 +190,12 @@ function ChatSession({ children }: { children: React.ReactNode }) {
       <div className="flex gap-2"><button disabled={joining} onClick={() => void joinCall(incoming)} className="flex flex-1 items-center justify-center gap-2 rounded-lg bg-cyan-700 p-2 text-white disabled:opacity-50"><Phone size={16} />Join</button>
         <button onClick={() => void chatApi.declineCall(incoming.conversationId, incoming.id).then(() => setCalls(previous => previous.map(c => c.id === incoming.id ? { ...c, declined: [...c.declined, uid] } : c))).catch(err => toast.error(chatError(err)))} className="flex items-center gap-2 rounded-lg bg-red-50 px-3 text-red-700"><PhoneOff size={16} />Decline</button></div>
     </div>}
-    {room && <CallRoom session={room} onLeave={() => { setRoom(null); void refresh().catch(() => {}); }} canEnd={room.call.createdBy === uid || conversations.find(c => c.id === room.call.conversationId)?.ownerId === uid} />}
+    {room && <CallRoom session={room} onLeave={() => { setRoom(null); void refresh().catch(() => { }); }} canEnd={room.call.createdBy === uid || conversations.find(c => c.id === room.call.conversationId)?.ownerId === uid} />}
   </ChatContext.Provider>;
 }
 
 export function ChatNavLink() {
   const { conversations } = useChat();
   const count = conversations.reduce((sum, c) => sum + (c.unread || 0), 0);
-  return <Link href="/communication" className="flex items-center gap-3 rounded-md px-4 py-2.5 text-sm transition hover:bg-cyan-600/10"><MessageSquare size={18} />Communication{count > 0 && <span className="ml-auto rounded-full bg-cyan-700 px-2 py-0.5 text-xs text-white">{count > 99 ? "99+" : count}</span>}</Link>;
+  return <Link href="/communication" className="flex items-center gap-2.5 rounded-md border-l-2 border-transparent px-3 py-2 text-sm transition hover:bg-cyan-600/10"><MessageSquare size={16} />Team Chat{count > 0 && <span className="ml-auto rounded-full bg-cyan-700 px-2 py-0.5 text-xs text-white">{count > 99 ? "99+" : count}</span>}</Link>;
 }

@@ -30,6 +30,8 @@ interface GetAllParams {
 }
 
 export const TaskService = {
+  getMyDepartmentContext: () => api.get("/task/my-department-context"),
+
   getAll: ({ currentPage, pageLimit, status, priority, category, search ,assignee, fromDate, toDate }: GetAllParams) => {
     const params = new URLSearchParams({
       page: String(currentPage),

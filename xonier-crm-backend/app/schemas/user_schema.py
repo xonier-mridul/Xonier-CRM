@@ -20,6 +20,8 @@ class RegisterUserSchema(BaseModel):
     userRole: List[str]
     
     companyId: Optional[str] = None
+    departmentId: Optional[str] = None
+    teamId: Optional[str] = None
 
     @field_validator("firstName", "lastName")
     @classmethod
@@ -66,6 +68,8 @@ class UpdateUserSchema(BaseModel):
     userRole: List[str]
     
     companyId: Optional[str] = None
+    departmentId: Optional[str] = None
+    teamId: Optional[str] = None
 
     @field_validator("firstName", "lastName")
     @classmethod
@@ -189,6 +193,11 @@ class PushTokenUpdateSchema(BaseModel):
 
 class UpdateUserStatusSchema(BaseModel):
     status: USER_STATUS
+
+
+class AssignUserDepartmentSchema(BaseModel):
+    departmentId: Optional[str] = None
+    teamId: Optional[str] = None
     
 class ResendAdminOTPSchema(BaseModel):
     

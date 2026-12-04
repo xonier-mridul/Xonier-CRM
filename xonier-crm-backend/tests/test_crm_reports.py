@@ -150,6 +150,267 @@ class ReportTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(period.includes(datetime(2026, 11, 30, 18, 30, tzinfo=timezone.utc)))
         self.assertEqual(period.bounds["$gte"], datetime(2026, 11, 30, 18, 30, tzinfo=timezone.utc))
 
+    async def test_development_department_excluded_and_hr_kept_separate_from_commercial_default(self):
+        company, admin_id, sales_rep, dev_rep, hr_rep = (ObjectId() for _ in range(5))
+        sales_cat, dev_cat, hr_cat = (ObjectId() for _ in range(3))
+        team_model = Mock()
+        team_model.find.return_value = Cursor([
+            {"manager": [admin_id], "members": [sales_rep], "category": sales_cat},
+            {"manager": [], "members": [dev_rep], "category": dev_cat},
+            {"manager": [], "members": [hr_rep], "category": hr_cat},
+        ])
+        category_model = Mock()
+        category_model.find.return_value = Cursor([
+            {"_id": sales_cat, "name": "Revenue Squad", "departmentType": "sales"},
+            {"_id": dev_cat, "name": "Core Tech Builders", "departmentType": "development"},
+            {"_id": hr_cat, "name": "People Culture", "departmentType": "hr"},
+        ])
+        user_model = Mock()
+        user_model.find.return_value = Cursor([
+            {"_id": admin_id, "firstName": "Admin"},
+            {"_id": sales_rep, "firstName": "Sales"},
+            {"_id": dev_rep, "firstName": "Dev"},
+            {"_id": hr_rep, "firstName": "HR"},
+        ])
+        collections = {
+            reports.TeamModel: team_model,
+            reports.TeamCategoryModel: category_model,
+            reports.UserModel: user_model,
+        }
+        admin_user = {"_id": str(admin_id), "userRole": [{"code": "admin"}]}
+        with patch.object(reports, "collection", side_effect=collections.__getitem__), patch.object(
+            reports, "validate_admin_company_admin", return_value=True
+        ):
+            roster, meta = await reports._roster_bundle(company, admin_user, None, None)
+            option_ids = {item["id"] for item in roster[6]}
+            self.assertNotIn(str(dev_cat), option_ids)
+            self.assertIn(str(sales_cat), option_ids)
+            self.assertIn(str(hr_cat), option_ids)
+            self.assertEqual(roster[4], {admin_id, sales_rep})
+            self.assertEqual(meta["activeArchetype"], "all_commercial")
+
+            hr_roster, hr_meta = await reports._roster_bundle(company, admin_user, str(hr_cat), None)
+            self.assertEqual(hr_roster[4], {hr_rep})
+            self.assertEqual(hr_meta["activeArchetype"], "hr")
+
+            with self.assertRaises(AppException) as err:
+                await reports._roster_bundle(company, admin_user, str(dev_cat), None)
+            self.assertEqual(err.exception.status_code, 422)
+
+    async def test_lead_assignments_and_engagement_breakdown_with_filtered_drilldown(self):
+        company, rep = ObjectId(), ObjectId()
+        lead_a, lead_b = ObjectId(), ObjectId()
+        leads = {
+            lead_a: {
+                "_id": lead_a,
+                "fullName": "Interested Prospect",
+                "assignedTo": [rep],
+                "assignedAt": datetime(2026, 12, 3, 10, tzinfo=timezone.utc),
+                "connectStatus": "interested",
+                "status": "qualified",
+            },
+            lead_b: {
+                "_id": lead_b,
+                "fullName": "Unreached Prospect",
+                "assignedTo": [rep],
+                "assignedAt": datetime(2026, 12, 4, 10, tzinfo=timezone.utc),
+                "connectStatus": "not_reached",
+                "status": "new",
+            },
+        }
+        campaign_lead_collection = Mock()
+        campaign_lead_collection.find.return_value = Cursor([])
+        now = datetime(2026, 12, 15, tzinfo=timezone.utc)
+        period = reports.ReportPeriod(date(2026, 12, 1), date(2026, 12, 31), ZoneInfo("Asia/Kolkata"), now)
+        res = reports.ReportResults(
+            period, {rep: "Rep"}, {rep}, False, "leadsAssigned", 1, engagement_filter="interested"
+        )
+        lead_stages = SimpleNamespace(collection=SimpleNamespace(find_one=AsyncMock(return_value=None)))
+        with patch.object(reports, "collection", return_value=campaign_lead_collection), patch.object(
+            reports, "LeadStatusService", return_value=lead_stages
+        ):
+            await reports.lead_assignments_and_engagement(company, leads, res)
+        output = res.output({"leadsAssigned"})
+        self.assertEqual(output["totals"]["leadsAssigned"], 2)
+        eng_map = {item["key"]: item["count"] for item in output["engagement"]}
+        self.assertEqual(eng_map["interested"], 1)
+        self.assertEqual(eng_map["not_reached"], 1)
+        self.assertEqual(output["detail"]["total"], 1)
+        self.assertEqual(output["detail"]["rows"][0]["id"], str(lead_a))
+
+    async def test_direct_user_department_links_user_without_team(self):
+        company, admin_id, solo_rep, sales_cat = (ObjectId() for _ in range(4))
+        team_model = Mock()
+        team_model.find.return_value = Cursor([])
+        category_model = Mock()
+        category_model.find.return_value = Cursor([
+            {"_id": sales_cat, "name": "Sales", "departmentType": "sales"},
+        ])
+        user_model = Mock()
+        user_model.find.return_value = Cursor([
+            {"_id": admin_id, "firstName": "Admin", "department": None},
+            {"_id": solo_rep, "firstName": "Solo", "department": sales_cat},
+        ])
+        collections = {
+            reports.TeamModel: team_model,
+            reports.TeamCategoryModel: category_model,
+            reports.UserModel: user_model,
+        }
+        admin_user = {"_id": str(admin_id), "userRole": [{"code": "admin"}]}
+        with patch.object(reports, "collection", side_effect=collections.__getitem__), patch.object(
+            reports, "validate_admin_company_admin", return_value=True
+        ):
+            roster, meta = await reports._roster_bundle(company, admin_user, str(sales_cat), None)
+            self.assertEqual(roster[4], {solo_rep})
+            self.assertEqual(len(meta["unassignedMembers"]), 1)
+            self.assertEqual(meta["unassignedMembers"][0]["id"], str(admin_id))
+
+    async def test_call_sessions_merged_and_deduplicated_with_talk_time(self):
+        company, rep, lead_id = (ObjectId() for _ in range(3))
+        session_logged, session_only = ObjectId(), ObjectId()
+        leads = {lead_id: {"_id": lead_id, "fullName": "Acme Lead"}}
+        activity_col = Mock()
+        activity_col.find.return_value = Cursor([
+            {
+                "_id": ObjectId(),
+                "entityId": lead_id,
+                "userId": rep,
+                "action": "call_made",
+                "createdAt": datetime(2026, 12, 4, 10, 0, tzinfo=timezone.utc),
+                "metadata": {"callSessionId": str(session_logged), "callDuration": 120, "connectStatus": "connected"},
+            }
+        ])
+        call_session_col = Mock()
+        call_session_col.find.return_value = Cursor([
+            # Duplicate of the already logged activity -> must NOT double-count
+            {
+                "_id": session_logged,
+                "leadId": lead_id,
+                "agentId": rep,
+                "status": "ended",
+                "durationSec": 120,
+                "disposition": "connected",
+                "endedAt": datetime(2026, 12, 4, 10, 0, tzinfo=timezone.utc),
+            },
+            # Session with no ActivityModel entry -> MUST be counted!
+            {
+                "_id": session_only,
+                "leadId": lead_id,
+                "agentId": rep,
+                "status": "ended",
+                "durationSec": 180,
+                "disposition": "connected",
+                "endedAt": datetime(2026, 12, 4, 11, 30, tzinfo=timezone.utc),
+            },
+        ])
+        results = result_for({rep: "Rep"})
+        collections = {reports.ActivityModel: activity_col, reports.CallSessionModel: call_session_col}
+        with patch.object(reports, "collection", side_effect=collections.__getitem__):
+            await reports.lead_activity(company, leads, results)
+        out = results.output({"calls", "connectedCalls", "talkTimeSeconds"})
+        totals = out["totals"]
+        self.assertEqual(totals["calls"], 2)
+        self.assertEqual(totals["connectedCalls"], 2)
+        self.assertEqual(totals["talkTimeSeconds"], 300)
+        self.assertEqual(len(out["members"][0]["recentActivity"]), 2)
+        self.assertEqual(out["members"][0]["recentActivity"][0]["metric"], "calls")
+
+    async def test_booked_revenue_fallback_for_legacy_won_deal(self):
+        company, rep, won_legacy, won_zero = (ObjectId() for _ in range(4))
+        visible = {
+            won_legacy: {"_id": won_legacy, "createdBy": rep, "amount": 5000, "dealStage": "won"},
+            won_zero: {"_id": won_zero, "createdBy": rep, "amount": 0, "dealStage": "won"},
+        }
+        deal_col = Mock()
+        deal_col.find.return_value = Cursor([
+            {"_id": won_legacy, "dealStage": "won", "stageEnteredAt": datetime(2026, 12, 5, tzinfo=timezone.utc)},
+            {"_id": won_zero, "dealStage": "won", "stageEnteredAt": datetime(2026, 12, 6, tzinfo=timezone.utc)},
+        ])
+        activity_col = Mock()
+        activity_col.find.return_value = Cursor([])
+        stages = SimpleNamespace(collection=SimpleNamespace(find_one=AsyncMock(return_value=None)))
+        results = result_for({rep: "Rep"})
+        collections = {reports.DealModel: deal_col, reports.ActivityModel: activity_col}
+        with patch.object(reports, "collection", side_effect=collections.__getitem__), patch.object(
+            reports, "DealStageService", return_value=stages
+        ):
+            await reports.deal_metrics(company, visible, results, "INR")
+        totals = results.output(reports.DEAL_METRICS)["totals"]
+        self.assertEqual(totals["wonDeals"], 2)
+        self.assertEqual(totals["bookedRevenue"], {"INR": 5000})
+        self.assertEqual(totals["legacyWonValue"], {"INR": 5000})
+        self.assertEqual(totals["unvaluedWins"], 1)
+
+    async def test_calendar_meetings_and_crm_reminders_unified(self):
+        company, rep, lead_id, linked_ev, standalone_ev, rem_ev = (ObjectId() for _ in range(6))
+        next_action_col = Mock()
+        next_action_col.find.return_value = Cursor([])
+        cal_col = Mock()
+        cal_col.find.return_value = Cursor([
+            # Already linked to lead.meetingEventId -> must NOT double-count
+            {
+                "_id": linked_ev,
+                "title": "Lead Demo Call",
+                "eventType": "meeting",
+                "start": datetime(2026, 12, 7, 10, 0, tzinfo=timezone.utc),
+                "createdBy": rep,
+                "entityType": "lead",
+                "entityId": lead_id,
+            },
+            # Standalone calendar meeting -> MUST count
+            {
+                "_id": standalone_ev,
+                "title": "Partner Sync",
+                "eventType": "meeting",
+                "start": datetime(2026, 12, 8, 11, 0, tzinfo=timezone.utc),
+                "createdBy": rep,
+            },
+            # CRM-linked calendar reminder -> MUST count as pending/overdue follow-up
+            {
+                "_id": rem_ev,
+                "title": "Check proposal feedback",
+                "eventType": "reminder",
+                "start": datetime(2026, 12, 10, 9, 0, tzinfo=timezone.utc),
+                "createdBy": rep,
+                "entityType": "lead",
+                "entityId": lead_id,
+            },
+        ])
+        records = {
+            "lead": {
+                lead_id: {
+                    "_id": lead_id,
+                    "fullName": "Lead One",
+                    "assignedTo": [rep],
+                    "meetingScheduled": "yes",
+                    "meetingStart": datetime(2026, 12, 7, 10, 0, tzinfo=timezone.utc),
+                    "meetingEventId": linked_ev,
+                }
+            }
+        }
+        results = result_for({rep: "Rep"})
+        collections = {reports.NextActionModel: next_action_col, reports.CalenderEventModel: cal_col}
+        with patch.object(reports, "collection", side_effect=collections.__getitem__):
+            await reports.follow_ups_and_demos(company, records, results)
+        totals = results.output(reports.ACTION_METRICS)["totals"]
+        self.assertEqual(totals["meetingsScheduled"], 2)
+        self.assertEqual(totals["followUpsPending"], 1)
+        self.assertEqual(totals["overdueFollowUps"], 1)
+
+    def test_period_over_period_deltas(self):
+        deltas = reports._compute_deltas(
+            {"calls": 30, "lostLeads": 2, "bookedRevenue": {"INR": 15000}},
+            {"calls": 20, "lostLeads": 4, "bookedRevenue": {"INR": 10000}},
+            {"calls", "lostLeads", "bookedRevenue"},
+            "INR",
+        )
+        self.assertEqual(deltas["calls"]["pct"], 50)
+        self.assertEqual(deltas["calls"]["direction"], "up")
+        self.assertEqual(deltas["lostLeads"]["pct"], -50)
+        self.assertEqual(deltas["lostLeads"]["direction"], "down")
+        self.assertEqual(deltas["bookedRevenue"]["pct"], 50)
+        self.assertEqual(deltas["bookedRevenue"]["diff"], 5000.0)
+
 
 class CaptureTests(unittest.IsolatedAsyncioTestCase):
     async def test_proposal_retry_returns_same_event_without_writing_twice(self):

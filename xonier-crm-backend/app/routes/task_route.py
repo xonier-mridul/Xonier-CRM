@@ -45,6 +45,12 @@ async def get_kanban_board(request: Request, category_id: str):
     return await controller.get_kanban_board(request, category_id)
  
  
+@router.get("/my-department-context", status_code=200, dependencies=[Depends(dependencies.authorized), Depends(dependencies.company_active),
+Depends(dependencies.company_context), Depends(dependencies.feature_access(FEATURE.TASK))])
+async def get_my_department_context(request: Request):
+    return await controller.get_my_department_context(request)
+
+
 @router.get("/my-tasks", status_code=200, dependencies=[Depends(dependencies.authorized), Depends(dependencies.company_active),
 Depends(dependencies.company_context), Depends(dependencies.feature_access(FEATURE.TASK)), Depends(dependencies.permissions(["task:read"]))])
 async def get_my_tasks(request: Request):

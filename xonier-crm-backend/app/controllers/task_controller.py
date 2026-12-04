@@ -9,6 +9,16 @@ class TaskController:
     def __init__(self):
         self.service = TaskService()
  
+    async def get_my_department_context(self, request: Request):
+        try:
+            user = request.state.user
+            result = await self.service.get_my_department_context(user)
+            return successResponse(200, "Department task context fetched successfully", result)
+        except AppException as e:
+            raise e
+        except Exception as e:
+            raise AppException(500, f"Internal server error: {e}")
+
     async def create_task(self, request: Request, payload: Dict[str, Any]):
         try:
             user = request.state.user

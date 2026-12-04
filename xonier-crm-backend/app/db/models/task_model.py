@@ -19,6 +19,7 @@ class TaskModel(BaseDocument):
     description: Optional[str] = None
  
     category: Link[TaskCategoryModel]
+    department: Optional[PydanticObjectId] = None
     status: Link[TaskStatusModel]
     priority: TASK_PRIORITY = TASK_PRIORITY.MEDIUM
  

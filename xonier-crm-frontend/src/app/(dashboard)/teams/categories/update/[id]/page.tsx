@@ -5,7 +5,13 @@ import axios from "axios";
 import { toast } from "react-toastify";
 import extractErrorMessages from "@/src/app/utils/error.utils";
 import { TeamCategoryService } from "@/src/services/teamCategory.service";
-import { TeamCategory, TeamCategoryUpdatePayload } from "@/src/types/team/team.types";
+import {
+  DEPARTMENT_ARCHETYPES,
+  DepartmentType,
+  getDepartmentArchetypeMeta,
+  TeamCategory,
+  TeamCategoryUpdatePayload,
+} from "@/src/types/team/team.types";
 import Input from "@/src/components/ui/Input";
 import FormButton from "@/src/components/ui/FormButton";
 import ErrorComponent from "@/src/components/ui/ErrorComponent";
@@ -21,6 +27,7 @@ type FormElement = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
 const EMPTY_FORM: TeamCategoryUpdatePayload = {
   name: "",
   description: "",
+  departmentType: "sales",
 };
 
 const page = (): JSX.Element => {
@@ -53,6 +60,7 @@ const page = (): JSX.Element => {
         setFormData({
           name: found.name ?? "",
           description: found.description ?? "",
+          departmentType: found.departmentType ?? "sales",
         });
       }
     } catch (error) {
@@ -131,7 +139,7 @@ const page = (): JSX.Element => {
                 {t("update_category")}
               </h1>
               <p className="text-sm text-slate-400 dark:text-slate-500 mt-0.5">
-                {categoryData?.name ? `Editing — ${categoryData.name}` : "Modify category details"}
+                {categoryData?.name ? `Editing Department — ${categoryData.name}` : "Modify department details"}
               </p>
             </div>
           </div>
@@ -165,10 +173,10 @@ const page = (): JSX.Element => {
               </div>
               <div>
                 <p className="text-sm font-semibold text-slate-700 dark:text-slate-200">
-                  {t("category_details")}
+                  Department Details
                 </p>
                 <p className="text-xs text-slate-400 dark:text-slate-500">
-                  {t("update_the_name_and_description")}
+                  Update department name, report function, and description
                 </p>
               </div>
 
@@ -185,13 +193,39 @@ const page = (): JSX.Element => {
 
             <div className="p-6 flex flex-col gap-5">
               <Input
-                label={t("category_name_2")}
+                label="Department Name"
                 name="name"
-                placeholder={t("e_g_development_team_2")}
+                placeholder="e.g. Sales, Development, Marketing, HR"
                 value={formData.name}
                 onChange={handleChange}
                 required
               />
+
+              {/* Department Archetype selector */}
+              <div className="flex flex-col gap-1.5">
+                <label htmlFor="departmentType" className="text-sm font-medium text-slate-700 dark:text-slate-200">
+                  Department Function (Report Profile)
+                </label>
+                <select
+                  id="departmentType"
+                  name="departmentType"
+                  value={(formData.departmentType ?? "sales") as DepartmentType}
+                  onChange={handleChange}
+                  className="w-full px-4 py-3 rounded-xl border border-slate-200 dark:border-slate-600
+                    bg-white dark:bg-slate-800 text-slate-700 dark:text-white
+                    focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-400
+                    dark:focus:border-blue-500 text-sm transition-all duration-150"
+                >
+                  {DEPARTMENT_ARCHETYPES.map((arch) => (
+                    <option key={arch.value} value={arch.value}>
+                      {arch.label}
+                    </option>
+                  ))}
+                </select>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  {getDepartmentArchetypeMeta(formData.departmentType).reportHint}
+                </p>
+              </div>
 
               {/* Description textarea */}
               <div className="flex flex-col gap-1.5">

@@ -25,7 +25,7 @@ PhoneNumber = Annotated[
 
 class LeadsModel(BaseDocument):
     lead_id: str
-    fullName: Optional[str] = Field(None, max_length=49)
+    fullName: Optional[str] = Field(None, max_length=255)
 
     email: Optional[str] = None
     hashedEmail: Optional[str] = None

@@ -1165,3 +1165,13 @@ class CAMPAIGN_LEAD_STATUS(str, Enum):
     IN_PROGRESS = "in_progress"
     COMPLETED = "completed"
     SKIPPED = "skipped"
+
+
+class DEPARTMENT_TYPE(str, Enum):
+    SALES = "sales"
+    MARKETING = "marketing"
+    HR = "hr"
+    SUPPORT = "support"
+    DEVELOPMENT = "development"
+    OTHER = "other"
+

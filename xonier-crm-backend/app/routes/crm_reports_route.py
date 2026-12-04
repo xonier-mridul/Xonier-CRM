@@ -23,6 +23,8 @@ async def report(
     department: str | None = Query(None, max_length=24),
     member: str | None = Query(None, max_length=24),
     detail: str | None = Query(None, max_length=30),
+    engagementStatus: str | None = Query(None, max_length=40),
+    leadStage: str | None = Query(None, max_length=60),
     page: int = Query(1, ge=1),
     campaign: bool = False,
     unassignedOwner: bool = False,
@@ -43,4 +45,5 @@ async def report(
     return {"data": await crm_report(
         request.state.user, access, getattr(company, "timezone", None),
         getattr(company, "currency", None) or "USD", start, end, department, member, detail, page, campaign, unassignedOwner,
+        engagement_status=engagementStatus, lead_stage=leadStage,
     )}

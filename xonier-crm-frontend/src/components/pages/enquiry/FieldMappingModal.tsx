@@ -3,8 +3,6 @@ import React, { useEffect, useMemo, useState } from "react";
 import { FiCheck, FiX, FiZap, FiAlertTriangle } from "react-icons/fi";
 import { MdOutlineSwapHoriz } from "react-icons/md";
 
-// ─── Types ────────────────────────────────────────────────────────────────────
-
 /** Narrow union kept for backward-compat with the enquiry page */
 export type AppFieldKey =
   | "fullName"
@@ -83,12 +81,6 @@ const DEFAULT_APP_FIELDS: AppFieldDef[] = [
 // ─── Fuzzy auto-detect ────────────────────────────────────────────────────────
 
 const SKIP_VALUE = "__skip__";
-
-/**
- * Attempt to auto-map CSV headers to app fields via alias matching.
- * Each CSV header can only be matched once (one-to-one).
- * Works with any AppFieldDef[], defaults to enquiry fields when none supplied.
- */
 export function autoDetectMapping(
   csvHeaders: string[],
   fields: AppFieldDef[] = DEFAULT_APP_FIELDS

@@ -38,6 +38,8 @@ from pydantic import ValidationError
 from app.core.crypto import encryptor
 from app.repositories.otp_repository import OtpRepository
 from app.db.models.user_model import UserModel
+from app.db.models.team_model import TeamModel
+from app.db.models.team_category_model import TeamCategoryModel
 from app.schemas.user_schema import UpdateUserSchema
 from app.core.security import hash_password
 from bson import ObjectId, DBRef
@@ -84,7 +86,152 @@ class AuthServices:
         self.companyRepo = CompanyRepository()
         self.taskRepo = TaskRepository()
 
-    MATCH_THRESHOLD = 90.0 
+    MATCH_THRESHOLD = 90.0
+
+    @staticmethod
+    def _extract_oid(value) -> Optional[ObjectId]:
+        if isinstance(value, DBRef):
+            value = value.id
+        elif isinstance(value, dict):
+            value = value.get("$id") or value.get("id") or value.get("_id")
+        return ObjectId(str(value)) if value and ObjectId.is_valid(str(value)) else None
+
+    async def _resolve_org_assignment(
+        self,
+        company_id: Optional[ObjectId],
+        department_id: Optional[str],
+        team_id: Optional[str],
+        session=None,
+    ) -> tuple[Optional[PydanticObjectId], Optional[ObjectId]]:
+        """Validate optional departmentId and teamId within the same company."""
+        company_oid = self._extract_oid(company_id)
+        dept_oid: Optional[ObjectId] = None
+        team_oid: Optional[ObjectId] = None
+
+        if team_id and str(team_id).strip():
+            if not ObjectId.is_valid(str(team_id).strip()):
+                raise AppException(422, "Invalid team selected")
+            t_oid = ObjectId(str(team_id).strip())
+            team_query: Dict[str, Any] = {"_id": t_oid, "isActive": {"$ne": False}}
+            if company_oid:
+                team_query["companyId"] = company_oid
+            team_doc = await TeamModel.get_pymongo_collection().find_one(
+                team_query, {"_id": 1, "category": 1}, session=session
+            )
+            if not team_doc:
+                raise AppException(404, "Selected team not found in this company")
+            team_oid = t_oid
+            inferred_cat = self._extract_oid(team_doc.get("category"))
+            if inferred_cat:
+                dept_oid = inferred_cat
+
+        if department_id and str(department_id).strip():
+            if not ObjectId.is_valid(str(department_id).strip()):
+                raise AppException(422, "Invalid department selected")
+            d_oid = ObjectId(str(department_id).strip())
+            cat_query: Dict[str, Any] = {"_id": d_oid, "isActive": {"$ne": False}}
+            if company_oid:
+                cat_query["companyId"] = company_oid
+            cat_doc = await TeamCategoryModel.get_pymongo_collection().find_one(
+                cat_query, {"_id": 1}, session=session
+            )
+            if not cat_doc:
+                raise AppException(404, "Selected department not found in this company")
+            dept_oid = d_oid
+
+        return (PydanticObjectId(dept_oid) if dept_oid else None), team_oid
+
+    async def _attach_user_to_team(
+        self,
+        user_oid: ObjectId,
+        team_oid: Optional[ObjectId],
+        session=None,
+    ) -> None:
+        if not team_oid:
+            return
+        team_col = TeamModel.get_pymongo_collection()
+        team_doc = await team_col.find_one(
+            {"_id": team_oid}, {"manager": 1, "members": 1}, session=session
+        )
+        if not team_doc:
+            return
+        existing_managers = {self._extract_oid(m) for m in (team_doc.get("manager") or [])}
+        existing_members = {self._extract_oid(m) for m in (team_doc.get("members") or [])}
+        if user_oid in existing_managers or user_oid in existing_members:
+            return
+        await team_col.update_one(
+            {"_id": team_oid},
+            {"$push": {"members": DBRef("users", user_oid)}},
+            session=session,
+        )
+
+    async def _enrich_users_org(self, users_list: List[Dict[str, Any]]) -> None:
+        """Attach departmentName, departmentId, and teams summary to serialized users."""
+        if not users_list:
+            return
+        user_oids = [
+            ObjectId(str(u.get("id") or u.get("_id")))
+            for u in users_list
+            if ObjectId.is_valid(str(u.get("id") or u.get("_id") or ""))
+        ]
+        if not user_oids:
+            return
+
+        teams = await TeamModel.get_pymongo_collection().find(
+            {
+                "isActive": {"$ne": False},
+                "$or": [
+                    {"members.$id": {"$in": user_oids}},
+                    {"members": {"$in": user_oids}},
+                    {"manager.$id": {"$in": user_oids}},
+                    {"manager": {"$in": user_oids}},
+                ],
+            },
+            {"name": 1, "category": 1, "members": 1, "manager": 1},
+        ).to_list(length=None)
+
+        cat_oids: set[ObjectId] = set()
+        user_teams: Dict[str, List[Dict[str, str]]] = {}
+        user_team_cat: Dict[str, ObjectId] = {}
+
+        for t in teams:
+            cat_id = self._extract_oid(t.get("category"))
+            if cat_id:
+                cat_oids.add(cat_id)
+            t_entry = {
+                "id": str(t["_id"]),
+                "name": t.get("name") or "Team",
+                "departmentId": str(cat_id) if cat_id else "",
+            }
+            participants = {
+                self._extract_oid(x)
+                for x in (*(t.get("members") or []), *(t.get("manager") or []))
+            } - {None}
+            for pid in participants:
+                key = str(pid)
+                user_teams.setdefault(key, []).append(t_entry)
+                if cat_id and key not in user_team_cat:
+                    user_team_cat[key] = cat_id
+
+        for u in users_list:
+            direct_dept = self._extract_oid(u.get("department"))
+            if direct_dept:
+                cat_oids.add(direct_dept)
+
+        cat_names: Dict[ObjectId, str] = {}
+        if cat_oids:
+            cats = await TeamCategoryModel.get_pymongo_collection().find(
+                {"_id": {"$in": list(cat_oids)}}, {"name": 1}
+            ).to_list(length=None)
+            cat_names = {c["_id"]: c.get("name") or "Department" for c in cats}
+
+        for u in users_list:
+            uid = str(u.get("id") or u.get("_id") or "")
+            direct_dept = self._extract_oid(u.get("department"))
+            resolved_dept = direct_dept or user_team_cat.get(uid)
+            u["departmentId"] = str(resolved_dept) if resolved_dept else None
+            u["departmentName"] = cat_names.get(resolved_dept) if resolved_dept else None
+            u["teams"] = user_teams.get(uid, [])
 
     async def getAll(
         self,
@@ -166,6 +313,8 @@ class AuthServices:
             for item in parsed_users:
                 item["email"] = encryptor.decrypt_data(item["email"])
                 item["phone"] = encryptor.decrypt_data(item["phone"])
+
+            await self._enrich_users_org(parsed_users)
 
             users["data"] = parsed_users
 
@@ -467,6 +616,7 @@ class AuthServices:
             ex_user["email"] = encryptor.decrypt_data(ex_user["email"])
             ex_user["phone"] = encryptor.decrypt_data(ex_user["phone"])
             ex_user["rating"] = overall_rating if sums else None
+            await self._enrich_users_org([ex_user])
 
             return ex_user
 
@@ -848,13 +998,28 @@ class AuthServices:
                 raise AppException(400, "User limit exceeded")
 
 
+            department_id = data.pop("departmentId", None)
+            team_id = data.pop("teamId", None)
+            dept_oid, team_oid = await self._resolve_org_assignment(
+                company.id, department_id, team_id, session=session
+            )
+
+            create_payload = {**data, "createdBy": userModel.id, "companyId": companyId}
+            if dept_oid:
+                create_payload["department"] = dept_oid
+
             new_user = await self.repo.create(
-                data={**data, "createdBy": userModel.id, "companyId": companyId},
+                data=create_payload,
                 session=session,
             )
 
             if not new_user:
                 raise AppException(400, "User not created")
+
+            if team_oid:
+                await self._attach_user_to_team(
+                    ObjectId(str(new_user.id)), team_oid, session=session
+                )
 
             activity = activity_payload(
                 userId=PydanticObjectId(user["_id"]),
@@ -1707,11 +1872,19 @@ class AuthServices:
                     400, "You not update company, it is temporarily disabled"
                 )
 
+            department_id = payload.pop("departmentId", None)
+            team_id = payload.pop("teamId", None)
+            dept_oid, team_oid = await self._resolve_org_assignment(
+                ObjectId(payload["companyId"]), department_id, team_id, session=session
+            )
+
             payload = {
                 **payload,
                 "updatedBy": user["_id"],
                 "companyId": ObjectId(payload["companyId"]),
             }
+            if department_id is not None:
+                payload["department"] = dept_oid
 
             is_editor_admin = validate_admin(user["userRole"])
 
@@ -1733,6 +1906,11 @@ class AuthServices:
             if not updated_user:
                 raise AppException(400, "User not updated")
 
+            if team_oid:
+                await self._attach_user_to_team(
+                    ObjectId(str(userId)), team_oid, session=session
+                )
+
             await session.commit_transaction()
             return True
 
@@ -1747,6 +1925,52 @@ class AuthServices:
             await session.end_session()
 
 
+
+    async def assign_department(
+        self,
+        user_id: str,
+        actor: Dict[str, Any],
+        department_id: Optional[str] = None,
+        team_id: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        if not ObjectId.is_valid(user_id):
+            raise AppException(400, "Invalid user object id")
+        target_oid = ObjectId(user_id)
+        actor_company = self._extract_oid(actor.get("companyId"))
+        is_super_admin = validate_admin(actor["userRole"])
+
+        user_doc = await UserModel.get_pymongo_collection().find_one(
+            {"_id": target_oid, "deletedAt": None},
+            {"_id": 1, "companyId": 1, "firstName": 1, "lastName": 1},
+        )
+        if not user_doc:
+            raise AppException(404, "User not found")
+
+        target_company = self._extract_oid(user_doc.get("companyId"))
+        if not is_super_admin and actor_company and target_company != actor_company:
+            raise AppException(403, "Cannot assign department for a user in another company")
+
+        dept_oid, team_oid = await self._resolve_org_assignment(
+            target_company or actor_company, department_id, team_id
+        )
+        await UserModel.get_pymongo_collection().update_one(
+            {"_id": target_oid},
+            {
+                "$set": {
+                    "department": dept_oid,
+                    "updatedBy": DBRef("users", ObjectId(str(actor["_id"]))),
+                    "updatedAt": datetime.now(timezone.utc),
+                }
+            },
+        )
+        if team_oid:
+            await self._attach_user_to_team(target_oid, team_oid)
+
+        return {
+            "id": str(target_oid),
+            "departmentId": str(dept_oid) if dept_oid else None,
+            "teamId": str(team_oid) if team_oid else None,
+        }
 
     async def update_status(
         self, userId: str, updatedBy: str, payload: Dict[str, Any]
@@ -2623,7 +2847,7 @@ class AuthServices:
 
 
 
-    MATCH_THRESHOLD = 90.0 
+    MATCH_THRESHOLD = 90.0
 
     async def find_my_company_id(self, payload: Dict[str, Any]):
         try:

@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, Response, Request, Query
 
 
 from app.middlewares.auth_middleware import AuthMiddleware
-from app.schemas.user_schema import UserLoginSchema, PushTokenUpdateSchema, VerifyLoginOtpSchema, RegisterUserSchema, ResendOTPSchema, UpdateUserSchema, ResetPasswordSchema, UpdateUserStatusSchema, ResetPasswordByAdminSchema, AssignPhoneNumberSchema, BulkPermanentDeleteSchema, BulkRestoreUsersSchema, ForgotPasswordSchema, ForgotPassOtpSchema, AdminLoginSchema, ResendAdminOTPSchema,VerifyAdminLoginOtpSchema, FindMyCompanyId
+from app.schemas.user_schema import UserLoginSchema, PushTokenUpdateSchema, VerifyLoginOtpSchema, RegisterUserSchema, ResendOTPSchema, UpdateUserSchema, ResetPasswordSchema, UpdateUserStatusSchema, AssignUserDepartmentSchema, ResetPasswordByAdminSchema, AssignPhoneNumberSchema, BulkPermanentDeleteSchema, BulkRestoreUsersSchema, ForgotPasswordSchema, ForgotPassOtpSchema, AdminLoginSchema, ResendAdminOTPSchema,VerifyAdminLoginOtpSchema, FindMyCompanyId
 from app.controllers.auth_controller import AuthController
 from app.core.dependencies import Dependencies
 from beanie import PydanticObjectId
@@ -136,6 +136,10 @@ async def update(request: Request,id: str, payload: UpdateUserSchema ):
 Depends(dependencies.company_context), Depends(dependencies.permissions(["user:update"]))])
 async def update_status(request: Request, id: str, payload: UpdateUserStatusSchema):
     return await auth_controller.update_status(request, id, payload.model_dump())
+
+@router.patch("/user/{id}/department", status_code=200, dependencies=[Depends(dependencies.authorized), Depends(dependencies.company_active), Depends(dependencies.company_context), Depends(dependencies.permissions(["user:update"]))])
+async def assign_user_department(request: Request, id: str, payload: AssignUserDepartmentSchema):
+    return await auth_controller.assign_department(request, id, payload.model_dump())
 
 @router.post("/logout", status_code=200, dependencies=[Depends(dependencies.authorized),Depends(dependencies.company_active),
 Depends(dependencies.company_context)])

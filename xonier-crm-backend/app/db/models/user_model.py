@@ -30,6 +30,7 @@ class UserModel(BaseDocument):
     isEmailVerified: bool = True
     status: USER_STATUS = Field(default=USER_STATUS.ACTIVE)
     userRole: List[Link["UserRoleModel"]] = Field(default_factory=list)
+    department: Optional[PydanticObjectId] = None
 
     isActive: bool = False
     lastLogin: Optional[datetime] = None

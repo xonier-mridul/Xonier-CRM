@@ -391,7 +391,7 @@ getCategoryData();
 
               <div className="flex flex-col gap-1">
                 <label className="text-sm  font-medium flex gap-2 text-gray-700 dark:text-gray-200">
-                  {t("category")} <span className="text-red-500 text-xl">*</span>
+                  Department <span className="text-red-500 text-xl">*</span>
                 </label>
 
 
@@ -406,7 +406,7 @@ getCategoryData();
                     <span>
                       {formData.category
                         ? categoryData.find((c) => c.id === formData.category)?.name
-                        : t("select_category")}
+                        : "Select Department"}
                     </span>
 
                     <FiChevronDown

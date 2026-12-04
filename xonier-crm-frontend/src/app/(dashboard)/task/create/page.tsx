@@ -122,6 +122,11 @@ const CreateTaskPage = (): JSX.Element => {
   const [categories, setCategories] = useState<CategoryOption[]>([]);
   const [userData, setUserData] = useState<User[]>([]);
   const [statuses, setStatuses] = useState<StatusOption[]>([]);
+  const [deptContext, setDeptContext] = useState<{
+    lockedToDepartment: boolean;
+    department: { id: string; name: string } | null;
+    categoryId: string | null;
+  } | null>(null);
   const [tagInput, setTagInput] = useState("");
   const [err, setErr] = useState<string | null>(null);
   const [searchUser, setSearchUser] = useState<string>("");
@@ -168,6 +173,31 @@ const CreateTaskPage = (): JSX.Element => {
   useEffect(() => {
     (async () => {
       try {
+        const ctxRes = await TaskService.getMyDepartmentContext();
+        if (ctxRes.status === 200 && ctxRes.data?.data) {
+          const ctx = ctxRes.data.data;
+          setDeptContext({
+            lockedToDepartment: Boolean(ctx.lockedToDepartment),
+            department: ctx.department ?? null,
+            categoryId: ctx.categoryId ?? null,
+          });
+          if (ctx.lockedToDepartment && ctx.categoryId) {
+            setForm((p) => ({ ...p, category: ctx.categoryId }));
+            const ctxStatuses: StatusOption[] = ctx.statuses ?? [];
+            setStatuses(ctxStatuses);
+            const def = ctxStatuses.find((s) => s.isDefault);
+            if (def) setForm((p) => ({ ...p, status: def._id || def.id }));
+            return;
+          }
+          if (ctx.categoryId) {
+            setForm((p) => (p.category ? p : { ...p, category: ctx.categoryId }));
+          }
+        }
+      } catch (e) {
+        process.env.NEXT_PUBLIC_ENV === "development" && console.error(e);
+      }
+
+      try {
         const catRes = await CategoryService.getAll({
           currentPage: 1,
           pageLimit: 100,
@@ -182,6 +212,7 @@ const CreateTaskPage = (): JSX.Element => {
 
 
   useEffect(() => {
+    if (deptContext?.lockedToDepartment) return;
     if (!form.category) {
       setStatuses([]);
       set("status", "");
@@ -200,7 +231,7 @@ const CreateTaskPage = (): JSX.Element => {
         process.env.NEXT_PUBLIC_ENV === "development" && console.error(e);
       }
     })();
-  }, [form.category]);
+  }, [form.category, deptContext?.lockedToDepartment]);
 
   // ── Core user fetch — reads from refs, never goes stale ──────────────────────
   const getUserData = useCallback(async () => {
@@ -395,22 +426,36 @@ const CreateTaskPage = (): JSX.Element => {
               </Field>
 
               <div className="grid grid-cols-2 gap-4">
-                <Field label={t("category")} required>
-                  <select
-                    value={form.category}
-                    onChange={(e) => set("category", e.target.value)}
-                    className={selectCls}
+                {deptContext?.lockedToDepartment && deptContext.department ? (
+                  <Field
+                    label="Department"
+                    hint="Tasks you create are automatically assigned to your department."
                   >
-                    <option value="">{t("select_category_2")}</option>
-                    {categories.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.icon} {c.name}
-                      </option>
-                    ))}
-                  </select>
-                </Field>
+                    <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl border border-teal-200 dark:border-teal-800 bg-teal-50/70 dark:bg-teal-950/30 text-sm font-semibold text-teal-800 dark:text-teal-200">
+                      <span className="truncate">{deptContext.department.name}</span>
+                      <span className="shrink-0 rounded-full bg-teal-100 dark:bg-teal-900/60 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-teal-700 dark:text-teal-300">
+                        Auto
+                      </span>
+                    </div>
+                  </Field>
+                ) : (
+                  <Field label="Department" required>
+                    <select
+                      value={form.category}
+                      onChange={(e) => set("category", e.target.value)}
+                      className={selectCls}
+                    >
+                      <option value="">Select department...</option>
+                      {categories.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.icon} {c.name}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                )}
 
-                <Field label={t("status")} hint={!form.category ? "Select a category first" : undefined}>
+                <Field label={t("status")} hint={!form.category ? "Select a department first" : undefined}>
                   <select
                     value={form.status ?? ""}
                     onChange={(e) => set("status", e.target.value)}

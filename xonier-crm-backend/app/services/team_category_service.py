@@ -2,6 +2,7 @@ from typing import Dict, Any
 from beanie import PydanticObjectId
 from app.utils.custom_exception import AppException
 from app.utils.slug_generator import generate_slug
+from app.db.models.team_category_model import infer_department_type
 from app.repositories.team_category_repository import TeamCategoryRepository
 from app.repositories.team_repository import TeamRepository
 from app.db.db import Client
@@ -33,8 +34,10 @@ class TeamCategoryService:
                 if is_exist:
                     raise AppException(400, "Category already exist, please use different name")
                 
+                department_type = infer_department_type(name, payload.get("departmentType"))
                 new_payload = {
                     **payload,
+                    "departmentType": department_type,
                     "slug": slug,
                     "createdBy": PydanticObjectId(createdBy)
                 }
@@ -44,7 +47,9 @@ class TeamCategoryService:
                 if not team_category:
                     raise AppException(400, "Team category creation failed")
                 
-                return team_category.model_dump(mode="json")
+                dumped = team_category.model_dump(mode="json")
+                dumped["departmentType"] = infer_department_type(dumped.get("name"), dumped.get("departmentType"))
+                return dumped
 
 
 
@@ -83,7 +88,12 @@ class TeamCategoryService:
             if not result:
                 raise AppException(404, "Team categories data not found")
             
-            return jsonable_encoder(result)
+            encoded = jsonable_encoder(result)
+            if isinstance(encoded, dict) and isinstance(encoded.get("data"), list):
+                for item in encoded["data"]:
+                    if isinstance(item, dict):
+                        item["departmentType"] = infer_department_type(item.get("name"), item.get("departmentType"))
+            return encoded
 
         except AppException as e:
             raise e
@@ -112,7 +122,12 @@ class TeamCategoryService:
                 raise AppException(404, "Team category not found")
             
 
-            return jsonable_encoder(result)
+            encoded = jsonable_encoder(result)
+            if isinstance(encoded, list):
+                for item in encoded:
+                    if isinstance(item, dict):
+                        item["departmentType"] = infer_department_type(item.get("name"), item.get("departmentType"))
+            return encoded
 
 
 
@@ -160,6 +175,11 @@ class TeamCategoryService:
 
                     if "description" in payload:
                         update_data["description"] = payload["description"]
+
+                    if payload.get("departmentType") is not None:
+                        update_data["departmentType"] = infer_department_type(new_name, payload.get("departmentType"))
+                    elif getattr(is_exist, "departmentType", None) is None:
+                        update_data["departmentType"] = infer_department_type(new_name, None)
 
                     
 

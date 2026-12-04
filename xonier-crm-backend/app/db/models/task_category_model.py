@@ -1,4 +1,4 @@
-from beanie import Document, Link, Indexed, before_event
+from beanie import Document, Link, Indexed, before_event, PydanticObjectId
 from beanie.odm.actions import Save, Replace
 from pydantic import Field
 from typing import Optional
@@ -18,6 +18,7 @@ class TaskCategoryModel(BaseDocument):
     isDefault: bool = False
     isActive: bool = True
     visibility: CATEGORY_VISIBILITY = CATEGORY_VISIBILITY.GLOBAL
+    departmentId: Optional[PydanticObjectId] = None
     createdBy: Link[UserModel]
     updatedBy: Optional[Link[UserModel]] = None
     createdAt: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))

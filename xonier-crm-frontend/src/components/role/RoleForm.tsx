@@ -86,12 +86,21 @@ const RoleForm: React.FC<RoleFormProps> = ({
           p.action?.toLowerCase().includes(searchTerm.toLowerCase())
         : true
     );
-    return filtered.reduce((acc, perm) => {
+    const grouped = filtered.reduce((acc, perm) => {
       const module = perm.module ?? "General";
       if (!acc[module]) acc[module] = [];
       acc[module].push(perm);
       return acc;
     }, {} as Record<string, Permissions[]>);
+
+    return Object.keys(grouped)
+      .sort((a, b) => a.localeCompare(b))
+      .reduce((sorted, mod) => {
+        sorted[mod] = [...grouped[mod]].sort((a, b) =>
+          (a.title || "").localeCompare(b.title || "")
+        );
+        return sorted;
+      }, {} as Record<string, Permissions[]>);
   }, [permissionData, searchTerm]);
 
   const allPermissions = Object.values(groupedPermissions).flat();

@@ -9,7 +9,15 @@ from app.utils.custom_exception import AppException
 from app.utils.enquiry_id_generator import generate_enquiry_id
 from app.utils.validate_admin import validate_admin, validate_company_admin
 from app.utils.get_team_members import GetTeamMembers
-from app.core.enums import TASK_ACTIVITY_ACTION, TASK_PRIORITY
+from app.core.enums import TASK_ACTIVITY_ACTION, TASK_PRIORITY, TASK_STATUS_TYPE
+from app.db.models.team_model import TeamModel
+from app.db.models.team_category_model import TeamCategoryModel
+from app.db.models.task_category_model import TaskCategoryModel
+from app.db.models.task_status_model import TaskStatusModel
+from app.db.models.user_model import UserModel
+from app.utils.slug_generator import generate_slug
+from pymongo.errors import DuplicateKeyError
+import re
 from beanie import PydanticObjectId, BeanieObjectId
 from fastapi.encoders import jsonable_encoder
 from datetime import datetime, timezone
@@ -104,25 +112,290 @@ class TaskService:
             ]
         }
  
+    @staticmethod
+    def _extract_oid(value) -> Optional[ObjectId]:
+        if isinstance(value, DBRef):
+            value = value.id
+        elif isinstance(value, dict):
+            value = value.get("$id") or value.get("id") or value.get("_id")
+        return ObjectId(str(value)) if value and ObjectId.is_valid(str(value)) else None
+
+    async def _resolve_user_department(self, user: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        """Resolve a user's department from UserModel.department or their TeamModel membership."""
+        uid = self._extract_oid(user.get("_id") or user.get("id"))
+        company_oid = self._extract_oid(user.get("companyId"))
+        if not uid:
+            return None
+
+        dept_oid: Optional[ObjectId] = None
+        user_doc = await UserModel.get_pymongo_collection().find_one(
+            {"_id": uid}, {"department": 1, "companyId": 1}
+        )
+        if user_doc:
+            dept_oid = self._extract_oid(user_doc.get("department"))
+            if not company_oid:
+                company_oid = self._extract_oid(user_doc.get("companyId"))
+
+        if not dept_oid:
+            team_query: Dict[str, Any] = {
+                "isActive": {"$ne": False},
+                "$or": [
+                    {"members.$id": uid},
+                    {"members": uid},
+                    {"manager.$id": uid},
+                    {"manager": uid},
+                ],
+            }
+            if company_oid:
+                team_query["companyId"] = company_oid
+            team_doc = await TeamModel.get_pymongo_collection().find_one(
+                team_query, {"category": 1}
+            )
+            if team_doc:
+                dept_oid = self._extract_oid(team_doc.get("category"))
+
+        if not dept_oid:
+            return None
+
+        cat_query: Dict[str, Any] = {"_id": dept_oid, "isActive": {"$ne": False}}
+        if company_oid:
+            cat_query["companyId"] = company_oid
+        dept_doc = await TeamCategoryModel.get_pymongo_collection().find_one(
+            cat_query, {"name": 1, "departmentType": 1}
+        )
+        if not dept_doc:
+            return None
+        return {
+            "id": dept_doc["_id"],
+            "name": dept_doc.get("name") or "Department",
+            "departmentType": dept_doc.get("departmentType"),
+            "companyId": company_oid,
+        }
+
+    async def _ensure_department_task_category(
+        self,
+        company_oid: Optional[ObjectId],
+        dept_oid: ObjectId,
+        dept_name: str,
+        actor_id: ObjectId,
+        session=None,
+    ):
+        """Find or auto-create the TaskCategoryModel (+ default statuses) linked to a Department."""
+        cat_col = TaskCategoryModel.get_pymongo_collection()
+        base_scope: Dict[str, Any] = {"deletedAt": None}
+        if company_oid:
+            base_scope["companyId"] = company_oid
+
+        existing = await cat_col.find_one(
+            {**base_scope, "departmentId": dept_oid}, session=session
+        )
+        if not existing:
+            escaped = re.escape(dept_name.strip())
+            existing = await cat_col.find_one(
+                {**base_scope, "name": {"$regex": f"^{escaped}$", "$options": "i"}},
+                session=session,
+            )
+            if existing:
+                await cat_col.update_one(
+                    {"_id": existing["_id"]},
+                    {"$set": {"departmentId": dept_oid, "isActive": True}},
+                    session=session,
+                )
+
+        if existing:
+            cat_oid = existing["_id"]
+        else:
+            cat_code = generate_enquiry_id("TCAT")
+            base_slug = generate_slug(dept_name) or "department"
+            slug = f"{base_slug}-{str(dept_oid)[-6:]}"
+            now = datetime.now(timezone.utc)
+            doc = {
+                "category_id": cat_code,
+                "name": dept_name,
+                "slug": slug,
+                "description": f"Auto-linked task workflow for {dept_name} department",
+                "color": "#0d9488",
+                "icon": "",
+                "isDefault": False,
+                "isActive": True,
+                "visibility": "global",
+                "departmentId": dept_oid,
+                "createdBy": DBRef("users", actor_id),
+                "createdAt": now,
+                "updatedAt": now,
+                "deletedAt": None,
+            }
+            if company_oid:
+                doc["companyId"] = company_oid
+            try:
+                inserted = await cat_col.insert_one(doc, session=session)
+                cat_oid = inserted.inserted_id
+            except DuplicateKeyError:
+                raced = await cat_col.find_one(
+                    {**base_scope, "departmentId": dept_oid}, session=session
+                ) or await cat_col.find_one({"slug": slug}, session=session)
+                if not raced:
+                    raise
+                cat_oid = raced["_id"]
+
+        # Ensure at least one active status exists for this department category
+        status_col = TaskStatusModel.get_pymongo_collection()
+        status_scope: Dict[str, Any] = {
+            "category.$id": cat_oid,
+            "deletedAt": None,
+            "isActive": True,
+        }
+        if company_oid:
+            status_scope["companyId"] = company_oid
+        has_status = await status_col.find_one(status_scope, {"_id": 1}, session=session)
+        if not has_status:
+            now = datetime.now(timezone.utc)
+            defaults = [
+                ("To Do", "to-do", "#64748b", 0, TASK_STATUS_TYPE.NOT_STARTED.value, True, False),
+                ("In Progress", "in-progress", "#2563eb", 1, TASK_STATUS_TYPE.ACTIVE.value, False, False),
+                ("In Review", "in-review", "#f59e0b", 2, TASK_STATUS_TYPE.ACTIVE.value, False, False),
+                ("Completed", "completed", "#10b981", 3, TASK_STATUS_TYPE.COMPLETED.value, False, True),
+            ]
+            docs = []
+            for s_name, s_slug, color, order, s_type, is_def, is_fin in defaults:
+                s_doc = {
+                    "status_id": generate_enquiry_id("TSTAT"),
+                    "name": s_name,
+                    "slug": f"{s_slug}-{str(cat_oid)[-4:]}",
+                    "color": color,
+                    "category": DBRef("task_categories", cat_oid),
+                    "order": order,
+                    "icon": "",
+                    "type": s_type,
+                    "isFinal": is_fin,
+                    "isDefault": is_def,
+                    "isActive": True,
+                    "createdBy": DBRef("users", actor_id),
+                    "createdAt": now,
+                    "updatedAt": now,
+                    "deletedAt": None,
+                }
+                if company_oid:
+                    s_doc["companyId"] = company_oid
+                docs.append(s_doc)
+            await status_col.insert_many(docs, session=session)
+
+        return str(cat_oid)
+
+    async def get_my_department_context(self, user: Dict[str, Any]) -> Dict[str, Any]:
+        """Return whether task creation is locked to the user's department, plus its category & statuses."""
+        is_admin = validate_admin(user["userRole"]) or validate_company_admin(user["userRole"])
+        uid = self._extract_oid(user.get("_id") or user.get("id"))
+        user_dept = await self._resolve_user_department(user)
+
+        if not user_dept or not uid:
+            return {
+                "lockedToDepartment": False,
+                "isAdmin": is_admin,
+                "department": None,
+                "categoryId": None,
+                "statuses": [],
+            }
+
+        cat_id = await self._ensure_department_task_category(
+            user_dept.get("companyId"),
+            user_dept["id"],
+            user_dept["name"],
+            uid,
+        )
+        status_query: Dict[str, Any] = {
+            "category.$id": ObjectId(cat_id),
+            "deletedAt": None,
+            "isActive": True,
+        }
+        if user_dept.get("companyId"):
+            status_query["companyId"] = user_dept["companyId"]
+        raw_statuses = await TaskStatusModel.get_pymongo_collection().find(
+            status_query
+        ).sort("order", 1).to_list(length=None)
+        statuses = [
+            {
+                "id": str(s["_id"]),
+                "_id": str(s["_id"]),
+                "name": s.get("name", ""),
+                "color": s.get("color", "#6B7280"),
+                "icon": s.get("icon", ""),
+                "isDefault": bool(s.get("isDefault", False)),
+                "isFinal": bool(s.get("isFinal", False)),
+                "order": s.get("order", 0),
+            }
+            for s in raw_statuses
+        ]
+        return {
+            "lockedToDepartment": not is_admin,
+            "isAdmin": is_admin,
+            "department": {
+                "id": str(user_dept["id"]),
+                "name": user_dept["name"],
+                "departmentType": user_dept.get("departmentType"),
+            },
+            "categoryId": cat_id,
+            "statuses": statuses,
+        }
+
     async def create_task(self, payload: Dict[str, Any], user: Dict[str, Any]):
         async with await self.client.start_session() as session:
             async with session.start_transaction():
                 try:
-                    category_id = payload.get("category")
-                    if not ObjectId.is_valid(category_id):
-                        raise AppException(400, "Invalid category id")
+                    is_admin = validate_admin(user["userRole"]) or validate_company_admin(user["userRole"])
+                    actor_oid = self._extract_oid(user.get("_id") or user.get("id"))
+                    user_dept = await self._resolve_user_department(user)
+                    department_oid: Optional[ObjectId] = None
+
+                    if not is_admin and user_dept and actor_oid:
+                        # Enforce department lock: non-admin department members can only create
+                        # tasks inside their own department; never allow cross-department posting.
+                        department_oid = user_dept["id"]
+                        category_id = await self._ensure_department_task_category(
+                            user_dept.get("companyId"),
+                            department_oid,
+                            user_dept["name"],
+                            actor_oid,
+                            session=session,
+                        )
+                    else:
+                        category_id = payload.get("category")
+                        if not category_id and user_dept and actor_oid:
+                            department_oid = user_dept["id"]
+                            category_id = await self._ensure_department_task_category(
+                                user_dept.get("companyId"),
+                                department_oid,
+                                user_dept["name"],
+                                actor_oid,
+                                session=session,
+                            )
+
+                    if not category_id or not ObjectId.is_valid(category_id):
+                        raise AppException(400, "Please select a valid department")
  
-                    category = await self.categoryRepo.find_by_id(PydanticObjectId(category_id))
+                    category = await self.categoryRepo.find_by_id(PydanticObjectId(category_id), session=session)
                     if not category or category.deletedAt:
-                        raise AppException(404, "Task category not found")
+                        raise AppException(404, "Department task workflow not found")
                     if not category.isActive:
-                        raise AppException(400, "Cannot create task in an inactive category")
+                        raise AppException(400, "Cannot create task in an inactive department")
+                    if not department_oid and getattr(category, "departmentId", None):
+                        department_oid = ObjectId(str(category.departmentId))
  
                     status_id = payload.get("status")
                     if status_id:
                         if not ObjectId.is_valid(status_id):
                             raise AppException(400, "Invalid status id")
-                        status = await self._validate_status_belongs_to_category(status_id, category_id)
+                        try:
+                            status = await self._validate_status_belongs_to_category(status_id, category_id)
+                        except AppException:
+                            if not is_admin and user_dept:
+                                # Graceful fallback for stale tabs / older mobile clients whose status belonged to another category
+                                status = await self._resolve_default_status(category_id)
+                                if not status:
+                                    raise AppException(400, "No active status found for this department. Please create a status first.")
+                                status_id = str(status.id)
+                            else:
+                                raise
                     else:
                         status = await self._resolve_default_status(category_id)
                         if not status:
@@ -148,6 +421,7 @@ class TaskService:
                         **payload,
                         "task_id": task_id,
                         "category": PydanticObjectId(category_id),
+                        **({"department": PydanticObjectId(department_oid)} if department_oid else {}),
                         "status": PydanticObjectId(status_id),
                         "assignedTo": [PydanticObjectId(uid) for uid in assigned_to],
                         "createdBy": PydanticObjectId(user["_id"]),

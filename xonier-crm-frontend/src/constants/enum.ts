@@ -192,6 +192,7 @@ export enum PERMISSIONS {
   smsReadLog = "sms:read",
   smsViewLog = "sms:viewlog",
   readClient = "client:read",
+  readReport = "report:read",
   createTask = "task:create",
   readTask = "task:read",
   updateTask = "task:update",

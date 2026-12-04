@@ -23,7 +23,7 @@ def validate_datetime_field(v: Optional[str], field_name: str) -> Optional[str]:
 class CreateTaskSchema(BaseModel):
     title: str
     description: Optional[str] = None
-    category: str
+    category: Optional[str] = None
     status: Optional[str] = None
     priority: TASK_PRIORITY = TASK_PRIORITY.MEDIUM
     entityType: Optional[TASK_ENTITY_TYPE] = None
@@ -56,10 +56,10 @@ class CreateTaskSchema(BaseModel):
 
     @field_validator("category")
     @classmethod
-    def validate_category(cls, v: str) -> str:
-        if not v or not v.strip():
-            raise AppException(422, "category is required")
-        return v.strip()
+    def validate_category(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        return v.strip() or None
 
     @field_validator("entityType", mode="before")
     @classmethod 

@@ -1,6 +1,7 @@
 from pydantic import BaseModel, StringConstraints, Field, field_validator
 from typing import Annotated, Optional, List
 from app.db.models.user_model import UserModel
+from app.core.enums import DEPARTMENT_TYPE
 from app.utils.custom_exception import AppException
 import re
 
@@ -41,10 +42,12 @@ class TeamUpdateSchema(BaseModel):
 class TeamCategoryCreateSchema(BaseModel):
     name: str = Field(..., min_length=2, max_length=100)
     description: Optional[str] = None
+    departmentType: Optional[DEPARTMENT_TYPE] = None
 
 class TeamCategoryUpdateSchema(BaseModel):
     name: str = Field(..., min_length=2, max_length=100)
     description: Optional[str] = None
+    departmentType: Optional[DEPARTMENT_TYPE] = None
 
 class TeamCatStatusUpdateSchema(BaseModel):
     isActive: bool

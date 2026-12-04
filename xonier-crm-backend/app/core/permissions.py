@@ -793,5 +793,13 @@ PERMISSIONS = [
         "title": "manage campaign leads",
         "description": "permission for manage campaign leads (import, assign, distribute)",
     },
+    # REPORTS
+    {
+        "code": "report:read",
+        "module": "report",
+        "action": "read",
+        "title": "read reports",
+        "description": "Permission to view CRM, department, and team performance reports",
+    },
 
 ]

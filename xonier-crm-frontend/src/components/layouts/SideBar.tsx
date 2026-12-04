@@ -11,7 +11,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { SIDEBAR_WIDTH } from "@/src/constants/constants";
 import { HiOutlineAdjustments } from "react-icons/hi";
 import { SlCalender } from "react-icons/sl";
-import { TbNotes, TbMoneybag } from "react-icons/tb";
+import { TbNotes, TbMoneybag, TbReportAnalytics } from "react-icons/tb";
 import { BsBarChart, BsBuildingGear } from "react-icons/bs";
 import { MdEmail, MdKeyboardDoubleArrowRight, MdOutlineHelpOutline, MdOutlineLogout, MdOutlineNotificationsActive } from "react-icons/md";
 import { useDispatch, useSelector } from "react-redux";
@@ -55,7 +55,7 @@ const SideBar = () => {
 
   const dispatch = useDispatch();
 
-  const { hasPermission } = usePermissions();
+  const { hasPermission, canAccessReports } = usePermissions();
 
   const { hasFeature} = useFeatures()
 
@@ -128,10 +128,14 @@ const SideBar = () => {
     if (pathname.startsWith("/people") || pathname.startsWith("/prospects")) {
       setOpenMenu("prospects")
     }
-    if (pathname.startsWith("/emailManagement")) {
-      setOpenMenu("emailManagement")
-    }
-    if (pathname.startsWith("/message") || pathname.startsWith("/telephone")) {
+    if (
+      pathname.startsWith("/communication") ||
+      pathname.startsWith("/whatsapp") ||
+      pathname.startsWith("/linkedin") ||
+      pathname.startsWith("/emailManagement") ||
+      pathname.startsWith("/message") ||
+      pathname.startsWith("/telephone")
+    ) {
       setOpenMenu("communication")
     }
     if (pathname.startsWith("/task")) {
@@ -188,7 +192,16 @@ const SideBar = () => {
       case "emailManagement":
         return pathname.startsWith("/templates") || pathname.startsWith("/emailManagement") || pathname.startsWith("/outbox");
       case "communication":
-        return pathname.startsWith("/message") || pathname.startsWith("/telephone");
+        return (
+          pathname.startsWith("/communication") ||
+          pathname.startsWith("/whatsapp") ||
+          pathname.startsWith("/linkedin") ||
+          pathname.startsWith("/emailManagement") ||
+          pathname.startsWith("/templates") ||
+          pathname.startsWith("/outbox") ||
+          pathname.startsWith("/message") ||
+          pathname.startsWith("/telephone")
+        );
       case "task":
         return pathname.startsWith("/task")|| pathname.startsWith("/category") || pathname.startsWith("/status")|| pathname.startsWith("/reports") || pathname.startsWith("/report/create");
       default:
@@ -613,7 +626,7 @@ const isSuperAdmin = auth.user?.userRole?.some(
                           } flex items-center gap-2.5 px-3 py-2 text-sm rounded-md hover:bg-cyan-600/5 transition-all`}
                       >
                         <SubDot />
-                        {t("task_category")}
+                        Department Workflows
                       </Link>
                     </li>}
                     {(hasPermission(PERMISSIONS.taskStatusRead) && (hasFeature(FEATURES.TASK))) && <li>
@@ -785,7 +798,7 @@ const isSuperAdmin = auth.user?.userRole?.some(
                           } flex items-center gap-2.5 px-3 py-2 text-sm rounded-md hover:bg-cyan-600/5 transition-all`}
                       >
                         <SubDot />
-                        {t("teams_categories")}
+                        Departments
                       </Link>
                     </li>}
                     {(hasPermission(PERMISSIONS.readTeam)&& !auth.isAdmin) && <li>
@@ -940,7 +953,7 @@ const isSuperAdmin = auth.user?.userRole?.some(
                 )}
               </AnimatePresence>
             </li>}
-            {hasFeature(FEATURES.CRM) && (hasPermission(PERMISSIONS.readLead) || hasPermission(PERMISSIONS.readDeal) || hasPermission(PERMISSIONS.readQuote)) && (
+            {canAccessReports && hasFeature(FEATURES.CRM) && (hasPermission(PERMISSIONS.readLead) || hasPermission(PERMISSIONS.readDeal) || hasPermission(PERMISSIONS.readQuote)) && (
               <li>
                 <Link
                   href="/crm-reports"
@@ -950,7 +963,7 @@ const isSuperAdmin = auth.user?.userRole?.some(
                     ? "border-[#01728e] bg-[#01728e]/10 text-[#01728e] dark:bg-[#01728e]/20 dark:text-[#5aa8ba]"
                     : "border-transparent"} flex items-center gap-3 rounded-md border-l-2 px-4 py-2.5 text-sm transition-colors hover:bg-cyan-600/10`}
                 >
-                  <BsBarChart className="text-lg" />
+                  <TbReportAnalytics className="text-lg" />
                   {t("reports", { defaultValue: "Reports" })}
                 </Link>
               </li>
@@ -970,153 +983,91 @@ const isSuperAdmin = auth.user?.userRole?.some(
                 {t("clients")}
               </Link>
             </li>}
-              {!auth.isAdmin && auth.user?.companyId && <li><ChatNavLink /></li>}
-              {!auth.isAdmin && auth.user?.companyId && (
-                <li>
-                  <Link
-                    href="/whatsapp"
-                    onClick={handleNavClick("/whatsapp")}
-                    className={`${isActive("/whatsapp") ? "dark:text-emerald-300 text-emerald-700 dark:bg-slate-700 bg-emerald-50 border-emerald-600" : "border-transparent"} flex items-center gap-3 border-l-2 px-4 py-2.5 rounded-md text-sm hover:bg-emerald-600/10 transition-all`}
-                  >
-                    <FaWhatsapp className="text-lg" />
-                    WhatsApp
-                  </Link>
-                </li>
-              )}
-              {!auth.isAdmin && auth.user?.companyId && (
-                <li>
-                  <Link
-                    href="/linkedin"
-                    onClick={handleNavClick("/linkedin")}
-                    className={`${isActive("/linkedin") ? "dark:text-sky-300 text-sky-700 dark:bg-slate-700 bg-sky-50 border-sky-600" : "border-transparent"} flex items-center gap-3 border-l-2 px-4 py-2.5 rounded-md text-sm hover:bg-sky-600/10 transition-all`}
-                  >
-                    <FaLinkedin className="text-lg" />
-                    LinkedIn
-                  </Link>
-                </li>
-              )}
-            {/* {(((hasPermission(PERMISSIONS.telephone))|| hasPermission(PERMISSIONS.smsReadLog)) &&  (hasFeature(FEATURES.TELECOM)) && !auth.isAdmin )&& <li>
-              <button
-                onClick={() => toggleMenu("communication")}
-                className={`${isMenuActive("communication")
-                  ? "dark:text-[#5aa8ba] text-[#01728e] dark:text-[#5aa8ba]  border-l-2 bg-[#01728e]/10 dark:bg-[#01728e]/20 border-[#01728e] dark:border-[#5aa8ba]"
-                  : "border-l-2 border-transparent"
-                  } flex w-full items-center justify-between px-4 py-2.5 rounded-md text-sm hover:bg-cyan-600/10 transition-all`}
-              >
-                <span className="flex items-center gap-3">
-                   <span className={`${isMenuActive("communication") ?'bg-[#01728e]/10 dark:bg-[#01728e]/20 text-[#01728e] dark:text-[#5aa8ba] w-8 border border-[#01728e] dark:border-none items-center h-8 flex justify-center rounded-xl':'' }`} >
-                  <AiOutlineTeam className="text-lg" />
+            {!auth.isAdmin && (auth.user?.companyId || ((hasPermission(PERMISSIONS.readTemplate) || hasPermission(PERMISSIONS.createTemplate) || hasPermission(PERMISSIONS.readEmailLog) || hasPermission(PERMISSIONS.emailProspects)) && hasFeature(FEATURES.CRM))) && (
+              <li>
+                <button
+                  type="button"
+                  onClick={() => toggleMenu("communication")}
+                  className={`${isMenuActive("communication")
+                    ? "dark:text-[#5aa8ba] text-[#01728e] border-l-2 bg-[#01728e]/10 dark:bg-[#01728e]/20 border-[#01728e] dark:border-[#5aa8ba]"
+                    : "border-l-2 border-transparent"
+                    } flex w-full items-center justify-between px-4 py-2.5 rounded-md text-sm hover:bg-cyan-600/10 transition-all`}
+                >
+                  <span className="flex items-center gap-3">
+                    <span className={`${isMenuActive("communication") ? "bg-[#01728e]/10 dark:bg-[#01728e]/20 text-[#01728e] dark:text-[#5aa8ba] w-8 border border-[#01728e] dark:border-none items-center h-8 flex justify-center rounded-xl" : ""}`}>
+                      <IoMailOutline className="text-lg" />
+                    </span>
+                    Communication
                   </span>
-                  {t("communication444")}
-                </span>
+                  <IoChevronDown
+                    className={`transition-transform ${openMenu === "communication" ? "rotate-180" : ""}`}
+                  />
+                </button>
 
-                <IoChevronDown
-                  className={`transition-transform ${openMenu === "communication" ? "rotate-180" : ""
-                    }`}
-                />
-              </button>
-
-              <AnimatePresence>
-                {(openMenu === "communication") && (
-                  <motion.ul
-                    initial={{ height: 0, opacity: 0 }}
-                    animate={{ height: "auto", opacity: 1 }}
-                    exit={{ height: 0, opacity: 0 }}
-                    transition={{ duration: 0.25 }}
-                    className="ml-8 mt-1 flex flex-col gap-1 overflow-hidden"
-                  >
-                    {(hasPermission(PERMISSIONS.telephone) &&  (hasFeature(FEATURES.TELECOM))) && <li>
-                      <Link
-                        href="/telephone"
-                        className={`${isActive("/telephone")
-                          ? "dark:text-[#5aa8ba] text-[#01728e] dark:text-[#5aa8ba]  border-l-2 bg-[#01728e]/10 dark:bg-[#01728e]/20 border-[#01728e] dark:border-[#5aa8ba]"
-                          : "border-l-2 border-transparent"
-                          } block px-3 py-2 text-sm rounded-md hover:bg-cyan-600/5 transition-all`}
-                      >
-                        {t("telephones_numbers")}
-                      </Link>
-                    </li>}
-                    {(hasPermission(PERMISSIONS.smsReadLog) &&  (hasFeature(FEATURES.TELECOM)))&& <li>
-                      <Link
-                        href="/message"
-                        className={`${isActive("/message")
-                          ? "dark:text-[#5aa8ba] text-[#01728e] dark:text-[#5aa8ba]  border-l-2 bg-[#01728e]/10 dark:bg-[#01728e]/20 border-[#01728e] dark:border-[#5aa8ba]"
-                          : "border-l-2 border-transparent"
-                          } block px-3 py-2 text-sm rounded-md hover:bg-cyan-600/5 transition-all`}
-                      >
-                        {t("messages")}
-                      </Link>
-                    </li>}
-
-
-                  </motion.ul>
-                )}
-              </AnimatePresence>
-            </li>} */}
-            {((hasPermission(PERMISSIONS.readTemplate) || hasPermission(PERMISSIONS.createTemplate) || hasPermission(PERMISSIONS.readEmailLog) || hasPermission(PERMISSIONS.emailProspects)) &&  (hasFeature(FEATURES.CRM)) && !auth.isAdmin) && <li>
-              <button
-                onClick={() => toggleMenu("emailManagement")}
-                className={`${isMenuActive("emailManagement")
-                  ? "dark:text-[#5aa8ba] text-[#01728e] dark:text-[#5aa8ba]  border-l-2 bg-[#01728e]/10 dark:bg-[#01728e]/20 border-[#01728e] dark:border-[#5aa8ba]"
-                  : "border-l-2 border-transparent"
-                  } flex w-full items-center justify-between px-4 py-2.5 rounded-md text-sm hover:bg-cyan-600/10 transition-all`}
-              >
-                <span className="flex items-center gap-3">
-                   <span className={`${isMenuActive("emailManagement") ?'bg-[#01728e]/10 dark:bg-[#01728e]/20 text-[#01728e] dark:text-[#5aa8ba] w-8 border border-[#01728e] dark:border-none items-center h-8 flex justify-center rounded-xl':'' }`} >
-                  <IoMailOutline className="text-lg" />
-                  </span>
-                  {t("emailManagement")}
-                </span>
-
-                <IoChevronDown
-                  className={`transition-transform ${openMenu === "emailManagement" ? "rotate-180" : ""
-                    }`}
-                />
-              </button>
-
-              <AnimatePresence>
-                {(openMenu === "emailManagement") && (
-                  <motion.ul
-                    initial={{ height: 0, opacity: 0 }}
-                    animate={{ height: "auto", opacity: 1 }}
-                    exit={{ height: 0, opacity: 0 }}
-                    transition={{ duration: 0.25 }}
-                    className="ml-8 mt-1 flex flex-col gap-1 overflow-hidden"
-                  >
-                    {hasPermission(PERMISSIONS.emailProspects) && <li>
-                      <Link href="/emailManagement/mail" onClick={handleNavClick("/emailManagement/mail")}
-                        className={`${isActive("/emailManagement/mail") ? "bg-[#01728e]/10 text-[#01728e] dark:bg-[#01728e]/20 dark:text-[#5aa8ba]" : ""} flex items-center gap-2.5 rounded-md px-3 py-2 text-sm hover:bg-cyan-600/10`}><SubDot />My Email</Link>
-                    </li>}
-                    {(hasPermission(PERMISSIONS.readTemplate)|| hasPermission(PERMISSIONS.createTemplate)) && <li>
-                      <Link
-                        href="/emailManagement/templates"
-                        onClick={handleNavClick("/emailManagement/templates")}
-                        className={`${isActive("/emailManagement/templates")
-                          ? "dark:text-[#5aa8ba] text-[#01728e] dark:text-[#5aa8ba]  border-l-2 bg-[#01728e]/10 dark:bg-[#01728e]/20 border-[#01728e] dark:border-[#5aa8ba]"
-                          : "border-l-2 border-transparent"
-                          } flex items-center gap-2.5 px-3 py-2 text-sm rounded-md hover:bg-cyan-600/5 transition-all`}
-                      >
-                        <SubDot />
-                        {t("templates")}
-                      </Link>
-                    </li>}
-                    {hasPermission(PERMISSIONS.readEmailLog) && <li>
-                      <Link
-                        href="/emailManagement/outbox"
-                        onClick={handleNavClick("/emailManagement/outbox")}
-                        className={`${isActive("/emailManagement/outbox")
-                          ? "dark:text-[#5aa8ba] text-[#01728e] dark:text-[#5aa8ba]  border-l-2 bg-[#01728e]/10 dark:bg-[#01728e]/20 border-[#01728e] dark:border-[#5aa8ba]"
-                          : "border-l-2 border-transparent"
-                          } flex items-center gap-2.5 px-3 py-2 text-sm rounded-md hover:bg-cyan-600/5 transition-all`}
-                      >
-                        <SubDot />
-                        {t("outbox")}
-                      </Link>
-                    </li>}
-                  </motion.ul>
-                )}
-              </AnimatePresence>
-            </li>}
+                <AnimatePresence>
+                  {openMenu === "communication" && (
+                    <motion.ul
+                      initial={{ height: 0, opacity: 0 }}
+                      animate={{ height: "auto", opacity: 1 }}
+                      exit={{ height: 0, opacity: 0 }}
+                      transition={{ duration: 0.25 }}
+                      className="ml-6 mt-1 flex flex-col gap-1 overflow-hidden"
+                    >
+                      {auth.user?.companyId && (
+                        <li>
+                          <ChatNavLink />
+                        </li>
+                      )}
+                      {auth.user?.companyId && (
+                        <li>
+                          <Link
+                            href="/whatsapp"
+                            onClick={handleNavClick("/whatsapp")}
+                            className={`${isActive("/whatsapp")
+                              ? "dark:text-emerald-300 text-emerald-700 dark:bg-slate-700 bg-emerald-50 border-emerald-600"
+                              : "border-transparent"
+                              } flex items-center gap-2.5 border-l-2 px-3 py-2 rounded-md text-sm hover:bg-emerald-600/10 transition-all`}
+                          >
+                            <FaWhatsapp className="text-base" />
+                            WhatsApp
+                          </Link>
+                        </li>
+                      )}
+                      {auth.user?.companyId && (
+                        <li>
+                          <Link
+                            href="/linkedin"
+                            onClick={handleNavClick("/linkedin")}
+                            className={`${isActive("/linkedin")
+                              ? "dark:text-sky-300 text-sky-700 dark:bg-slate-700 bg-sky-50 border-sky-600"
+                              : "border-transparent"
+                              } flex items-center gap-2.5 border-l-2 px-3 py-2 rounded-md text-sm hover:bg-sky-600/10 transition-all`}
+                          >
+                            <FaLinkedin className="text-base" />
+                            LinkedIn
+                          </Link>
+                        </li>
+                      )}
+                      {(hasPermission(PERMISSIONS.readTemplate) || hasPermission(PERMISSIONS.createTemplate) || hasPermission(PERMISSIONS.readEmailLog) || hasPermission(PERMISSIONS.emailProspects)) && hasFeature(FEATURES.CRM) && (
+                        <li>
+                          <Link
+                            href="/emailManagement/mail"
+                            onClick={handleNavClick("/emailManagement/mail")}
+                            className={`${isMenuActive("emailManagement")
+                              ? "dark:text-[#5aa8ba] text-[#01728e] border-l-2 bg-[#01728e]/10 dark:bg-[#01728e]/20 border-[#01728e] dark:border-[#5aa8ba]"
+                              : "border-l-2 border-transparent"
+                              } flex items-center gap-2.5 px-3 py-2 rounded-md text-sm hover:bg-cyan-600/10 transition-all`}
+                          >
+                            <IoMailOutline className="text-base" />
+                            {t("emailManagement")}
+                          </Link>
+                        </li>
+                      )}
+                    </motion.ul>
+                  )}
+                </AnimatePresence>
+              </li>
+            )}
 {/* 
               <li>
               <Link

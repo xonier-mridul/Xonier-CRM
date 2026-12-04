@@ -80,8 +80,8 @@ export interface RegisterPayload {
   confirmPassword: string;
   userRole: string[];
   companyId?: string;
-
-
+  departmentId?: string;
+  teamId?: string;
 }
 
 export interface UserUpdatePayload {
@@ -92,6 +92,8 @@ export interface UserUpdatePayload {
   userRole: Array<string>;
 
   companyId?: string;
+  departmentId?: string;
+  teamId?: string;
 }
 
 
@@ -184,6 +186,9 @@ export interface User {
   assignedPhoneNumber: TelephoneNumber
 
   companyId: string | Company;
+  departmentId?: string | null;
+  departmentName?: string | null;
+  teams?: Array<{ id: string; name: string; departmentId?: string }>;
   isActive: boolean;
 
   lastLogin?: Date | null;
@@ -247,6 +252,8 @@ companyHasMore: boolean
 onCompanyScrollEnd: () => void
 selectedCompanyId: string
 checks:passwordCheck[]
+departments?: Array<{ id: string; name: string }>;
+teams?: Array<{ id: string; name: string; departmentId?: string }>;
 
 }
 
