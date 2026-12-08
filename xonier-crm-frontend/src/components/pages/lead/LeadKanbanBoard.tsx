@@ -25,6 +25,10 @@ interface LeadKanbanBoardProps {
   leads: Lead[];
   onStatusChange: (leadId: string, newStatus: string) => Promise<boolean>;
   onDelete?: (leadId: string, leadName: string) => Promise<void> | void;
+  hasMore?: boolean;
+  totalCount?: number;
+  loadingMore?: boolean;
+  onLoadMore?: () => void;
 }
 
 export function LeadKanbanSkeleton({ label = "Loading leads" }: { label?: string } = {}) {
@@ -83,7 +87,16 @@ const AssignedToAvatar = ({ user }: { user?: User | null }) => {
   );
 };
 
-const LeadKanbanBoard: React.FC<LeadKanbanBoardProps> = ({ stageState, leads, onStatusChange, onDelete }) => {
+const LeadKanbanBoard: React.FC<LeadKanbanBoardProps> = ({
+  stageState,
+  leads,
+  onStatusChange,
+  onDelete,
+  hasMore = false,
+  totalCount,
+  loadingMore = false,
+  onLoadMore,
+}) => {
   const { statuses, label, loading: statusesLoading, error: statusError, refresh: refreshStatuses } = stageState;
   const { hasPermission } = usePermissions();
   const COLUMNS = useMemo(
@@ -355,6 +368,7 @@ const LeadKanbanBoard: React.FC<LeadKanbanBoardProps> = ({ stageState, leads, on
   if (statusesLoading) return <LeadKanbanSkeleton />;
 
   return (
+    <>
     <div
       ref={boardRef}
       className="w-full flex gap-4 overflow-x-auto pb-4 custom-scrollbar items-start scroll-smooth min-h-[70vh] p-2"
@@ -556,6 +570,17 @@ const LeadKanbanBoard: React.FC<LeadKanbanBoardProps> = ({ stageState, leads, on
                   <p className="text-xs text-cyan-600 dark:text-cyan-400 font-semibold">Drop here</p>
                 </div>
               )}
+
+              {hasMore && onLoadMore && columnLeads.length > 0 && (
+                <button
+                  type="button"
+                  disabled={loadingMore}
+                  onClick={onLoadMore}
+                  className="w-full py-2 text-center text-[11px] font-medium text-cyan-700 hover:text-cyan-800 hover:underline disabled:opacity-50 dark:text-cyan-400 dark:hover:text-cyan-300 cursor-pointer"
+                >
+                  {loadingMore ? "Loading more..." : "Load more"}
+                </button>
+              )}
             </div>
           </div>
         );
@@ -567,6 +592,23 @@ const LeadKanbanBoard: React.FC<LeadKanbanBoardProps> = ({ stageState, leads, on
         />
       )}
     </div>
+    {hasMore && onLoadMore && (
+      <div className="mt-3 flex items-center justify-center gap-3 text-xs text-slate-500 dark:text-slate-400">
+        <span>
+          Showing <strong className="font-semibold text-slate-700 dark:text-slate-200">{leads.length}</strong>
+          {typeof totalCount === "number" && totalCount > 0 ? ` of ${totalCount.toLocaleString()}` : ""} leads
+        </span>
+        <button
+          type="button"
+          disabled={loadingMore}
+          onClick={onLoadMore}
+          className="font-semibold text-cyan-700 hover:text-cyan-800 hover:underline disabled:opacity-50 dark:text-cyan-400 cursor-pointer"
+        >
+          {loadingMore ? "Loading..." : "Load more (+50)"}
+        </button>
+      </div>
+    )}
+    </>
   );
 };
 

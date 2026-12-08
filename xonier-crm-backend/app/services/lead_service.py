@@ -1,3 +1,4 @@
+import asyncio
 import hashlib
 import logging
 from app.utils.record_visibility import DELETED_STATUSES, live_lead_filter
@@ -977,11 +978,28 @@ class LeadService:
             if not result:
                 raise AppException(404, "Leads data not found")
 
+            # Fast-path when there are 0 matching leads: skip status, count,
+            # decryption, activity, and campaign lookups so empty views return immediately.
+            if not result.get("data") and int(result.get("total") or 0) == 0:
+                result["finalCount"] = 0
+                result["ongoingCount"] = 0
+                result = _sanitize_lead_response(
+                    jsonable_encoder(result, exclude={"hashedEmail", "hashedPhone"})
+                )
+                await FastAPICache.get_backend().set(
+                    key=key, value=json.dumps(result), expire=300
+                )
+                return result
+
             statuses = await LeadStatusService().statuses()
             final_keys = [s["key"] for s in statuses if s["type"] == "final"]
             ongoing_keys = [s["key"] for s in statuses if s["type"] == "ongoing"]
-            result["finalCount"] = await LeadsModel.find({"$and": [query, {"status": {"$in": final_keys}}]}).count()
-            result["ongoingCount"] = await LeadsModel.find({"$and": [query, {"status": {"$in": ongoing_keys}}]}).count()
+            final_count, ongoing_count = await asyncio.gather(
+                LeadsModel.find({"$and": [query, {"status": {"$in": final_keys}}]}).count(),
+                LeadsModel.find({"$and": [query, {"status": {"$in": ongoing_keys}}]}).count(),
+            )
+            result["finalCount"] = final_count
+            result["ongoingCount"] = ongoing_count
 
            
 

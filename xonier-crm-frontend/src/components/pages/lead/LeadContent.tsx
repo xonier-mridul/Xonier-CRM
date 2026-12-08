@@ -307,6 +307,10 @@ const LeadContent = (): JSX.Element => {
   const [err, setErr] = useState<string[] | string>("");
   const [currentTab, setCurrentTab] = useState<number>(TAB.ALL);
   const [viewMode, setViewMode] = useState<"table" | "kanban">("kanban");
+  const [kanbanLimit, setKanbanLimit] = useState<number | "all">(50);
+  const [kanbanVisibleLimit, setKanbanVisibleLimit] = useState<number>(50);
+  const [kanbanTotal, setKanbanTotal] = useState<number>(0);
+  const [isLoadingMoreKanban, setIsLoadingMoreKanban] = useState<boolean>(false);
   // Advanced filter data sources
   const [userData, setUserData] = useState<User[]>([]);
 
@@ -327,7 +331,6 @@ const LeadContent = (): JSX.Element => {
   const [searchVal, setSearchVal] = useState<string>("");
   const debounceRef = useRef<NodeJS.Timeout | null>(null);
   const isFilterFetchReady = useRef<boolean>(false);
-  const filterFetchReadyTimer = useRef<NodeJS.Timeout | null>(null);
   const [dateFilter, setDateFilter] = useState<DateFilter>({ fromDate: "", toDate: "" });
   const [assignFilter, setAssignFilter] = useState<string>("");
 
@@ -464,13 +467,67 @@ const LeadContent = (): JSX.Element => {
     };
   };
 
-  const getLeadData = async (showLoading = true, allPages = viewMode === "kanban"): Promise<void> => {
+  const fetchKanbanLeads = async (
+    leadFilters: Record<string, any>,
+    limitMode: number | "all" = kanbanLimit,
+    targetCount: number = kanbanVisibleLimit,
+  ) => {
+    if (limitMode === "all") {
+      return fetchAllLeadPages(leadFilters);
+    }
+    const desired = Math.max(1, targetCount);
+    const batchSize = Math.min(200, desired);
+    const firstResponse = await LeadService.getAll(1, batchSize, leadFilters);
+    const firstPage = firstResponse.data.data;
+    const totalAvailable = Number(firstPage.total ?? firstPage.data?.length ?? 0);
+    const leads: Lead[] = [...(firstPage.data || [])];
+
+    if (desired > batchSize && leads.length < totalAvailable) {
+      const pagesNeeded = Math.min(
+        Math.ceil(desired / batchSize),
+        Math.max(1, Number(firstPage.totalPages) || 1),
+      );
+      for (let startPage = 2; startPage <= pagesNeeded; startPage += 5) {
+        const pageNumbers = Array.from(
+          { length: Math.min(5, pagesNeeded - startPage + 1) },
+          (_, index) => startPage + index,
+        );
+        const pageResponses = await Promise.all(
+          pageNumbers.map((page) => LeadService.getAll(page, batchSize, leadFilters)),
+        );
+        pageResponses.forEach((response) => leads.push(...(response.data.data.data || [])));
+      }
+    }
+
+    const uniqueLeads = Array.from(
+      new Map<string, Lead>(leads.map((lead): [string, Lead] => [lead.id, lead])).values(),
+    ).slice(0, desired);
+
+    return {
+      ...firstResponse,
+      data: {
+        ...firstResponse.data,
+        data: { ...firstPage, data: uniqueLeads, total: totalAvailable },
+      },
+    };
+  };
+
+  const getLeadData = async (
+    showLoading = true,
+    allPages = viewMode === "kanban",
+    overrideLimit?: number | "all",
+    overrideTarget?: number,
+  ): Promise<void> => {
     const requestId = ++leadFetchSequence.current.all;
     const loadingId = showLoading ? ++activeLeadLoadingSequence.current : null;
     if (showLoading) setIsLoading(true);
     try {
       const result = allPages
-        ? await fetchAllLeadPages(getLeadFilters())
+        ? await fetchKanbanLeads(
+            getLeadFilters(),
+            overrideLimit ?? kanbanLimit,
+            overrideTarget ?? kanbanVisibleLimit,
+          )
         : await LeadService.getAll(currentPage, pageLimit, getLeadFilters());
       if (requestId !== leadFetchSequence.current.all) return;
       if (result.status === 200) {
@@ -479,6 +536,8 @@ const LeadContent = (): JSX.Element => {
         if (!allPages) {
           setCurrentPage(Number(data.page));
           setPageLimit(Number(data.limit));
+        } else {
+          setKanbanTotal(Number(data.total ?? data.data.length));
         }
         setTotalPages(allPages
           ? Math.max(1, Math.ceil(Number(data.total ?? data.data.length) / pageLimit))
@@ -496,7 +555,12 @@ const LeadContent = (): JSX.Element => {
     }
   };
 
-  const getWonLeadData = async (showLoading = true, allPages = viewMode === "kanban"): Promise<void> => {
+  const getWonLeadData = async (
+    showLoading = true,
+    allPages = viewMode === "kanban",
+    overrideLimit?: number | "all",
+    overrideTarget?: number,
+  ): Promise<void> => {
     const requestId = ++leadFetchSequence.current.won;
     const loadingId = showLoading ? ++activeLeadLoadingSequence.current : null;
     if (showLoading) setIsLoading(true);
@@ -506,7 +570,11 @@ const LeadContent = (): JSX.Element => {
         status: finalStageKey,
       };
       const result = allPages
-        ? await fetchAllLeadPages(leadFilters)
+        ? await fetchKanbanLeads(
+            leadFilters,
+            overrideLimit ?? kanbanLimit,
+            overrideTarget ?? kanbanVisibleLimit,
+          )
         : await LeadService.getAll(currentWonPage, wonPageLimit, leadFilters);
       if (requestId !== leadFetchSequence.current.won) return;
       if (result.status === 200) {
@@ -515,6 +583,8 @@ const LeadContent = (): JSX.Element => {
         if (!allPages) {
           setWonCurrentPage(Number(data.page));
           setWonPageLimit(Number(data.limit));
+        } else {
+          setKanbanTotal(Number(data.total ?? data.data.length));
         }
         setWonTotalPages(allPages
           ? Math.max(1, Math.ceil(Number(data.total ?? data.data.length) / wonPageLimit))
@@ -530,7 +600,12 @@ const LeadContent = (): JSX.Element => {
     }
   };
 
-  const getLostLeadData = async (showLoading = true, allPages = viewMode === "kanban"): Promise<void> => {
+  const getLostLeadData = async (
+    showLoading = true,
+    allPages = viewMode === "kanban",
+    overrideLimit?: number | "all",
+    overrideTarget?: number,
+  ): Promise<void> => {
     const requestId = ++leadFetchSequence.current.lost;
     const loadingId = showLoading ? ++activeLeadLoadingSequence.current : null;
     if (showLoading) setIsLoading(true);
@@ -540,7 +615,11 @@ const LeadContent = (): JSX.Element => {
         status: SALES_STATUS.LOST,
       };
       const result = allPages
-        ? await fetchAllLeadPages(leadFilters)
+        ? await fetchKanbanLeads(
+            leadFilters,
+            overrideLimit ?? kanbanLimit,
+            overrideTarget ?? kanbanVisibleLimit,
+          )
         : await LeadService.getAll(currentLostPage, lostPageLimit, leadFilters);
       if (requestId !== leadFetchSequence.current.lost) return;
       if (result.status === 200) {
@@ -549,6 +628,8 @@ const LeadContent = (): JSX.Element => {
         if (!allPages) {
           setLostCurrentPage(Number(data.page));
           setLostPageLimit(Number(data.limit));
+        } else {
+          setKanbanTotal(Number(data.total ?? data.data.length));
         }
         setLostTotalPages(allPages
           ? Math.max(1, Math.ceil(Number(data.total ?? data.data.length) / lostPageLimit))
@@ -564,7 +645,12 @@ const LeadContent = (): JSX.Element => {
     }
   };
 
-  const getAssignedLeadData = async (showLoading = true, allPages = viewMode === "kanban"): Promise<void> => {
+  const getAssignedLeadData = async (
+    showLoading = true,
+    allPages = viewMode === "kanban",
+    overrideLimit?: number | "all",
+    overrideTarget?: number,
+  ): Promise<void> => {
     const requestId = ++leadFetchSequence.current.assigned;
     const loadingId = showLoading ? ++activeLeadLoadingSequence.current : null;
     if (showLoading) setIsLoading(true);
@@ -575,7 +661,11 @@ const LeadContent = (): JSX.Element => {
         assignee: assignFilter || undefined,
       };
       const result = allPages
-        ? await fetchAllLeadPages(leadFilters)
+        ? await fetchKanbanLeads(
+            leadFilters,
+            overrideLimit ?? kanbanLimit,
+            overrideTarget ?? kanbanVisibleLimit,
+          )
         : await LeadService.getAll(currentAssignedPage, assignedPageLimit, leadFilters);
       if (requestId !== leadFetchSequence.current.assigned) return;
       if (result.status === 200) {
@@ -584,6 +674,8 @@ const LeadContent = (): JSX.Element => {
         if (!allPages) {
           setAssignedCurrentPage(Number(data.page));
           setAssignedPageLimit(Number(data.limit));
+        } else {
+          setKanbanTotal(Number(data.total ?? data.data.length));
         }
         setAssignedTotalPages(allPages
           ? Math.max(1, Math.ceil(Number(data.total ?? data.data.length) / assignedPageLimit))
@@ -599,6 +691,36 @@ const LeadContent = (): JSX.Element => {
     }
   };
 
+  const handleKanbanLimitChange = (raw: string) => {
+    if (raw === "all") {
+      setKanbanLimit("all");
+      return;
+    }
+    const next = Number(raw) || 50;
+    setKanbanLimit(next);
+    setKanbanVisibleLimit(next);
+  };
+
+  const handleKanbanLoadMore = async () => {
+    if (isLoadingMoreKanban || kanbanLimit === "all") return;
+    const nextTarget = kanbanVisibleLimit + 50;
+    setKanbanVisibleLimit(nextTarget);
+    setIsLoadingMoreKanban(true);
+    try {
+      if (currentTab === TAB.ALL) {
+        await getLeadData(false, true, kanbanLimit, nextTarget);
+      } else if (currentTab === TAB.WON) {
+        await getWonLeadData(false, true, kanbanLimit, nextTarget);
+      } else if (currentTab === TAB.LOST) {
+        await getLostLeadData(false, true, kanbanLimit, nextTarget);
+      } else {
+        await getAssignedLeadData(false, true, kanbanLimit, nextTarget);
+      }
+    } finally {
+      setIsLoadingMoreKanban(false);
+    }
+  };
+
   const getUserData = async (): Promise<void> => {
     try {
       const result = await AuthService.getAllActiveWithoutPagination();
@@ -609,6 +731,12 @@ const LeadContent = (): JSX.Element => {
   };
 
   const activeFinalStageKey = currentTab === TAB.WON ? finalStageKey : null;
+
+  useEffect(() => {
+    if (kanbanLimit !== "all") {
+      setKanbanVisibleLimit(kanbanLimit);
+    }
+  }, [currentTab, kanbanLimit]);
 
   useEffect(() => {
     if (currentTab === TAB.ALL) {
@@ -633,6 +761,7 @@ const LeadContent = (): JSX.Element => {
     assignFilter,
     activeFinalStageKey,
     viewMode,
+    kanbanLimit,
     engagementRefresh,
   ]);
   useEffect(() => {
@@ -1032,15 +1161,13 @@ const isIndeterminate =
     setAssignFilter("");
   };
 
-  // ✅ Fixed search handler to use 'search' field
+  const prevTabRef = useRef<number>(currentTab);
+  const skipNextFilterFetchRef = useRef(false);
+
+  // ✅ Fixed search handler to use 'search' field (single debounce in filter effect)
   const handleSearch = (val: string) => {
     setSearchVal(val);
-    if (debounceRef.current) {
-      clearTimeout(debounceRef.current);
-    }
-    debounceRef.current = setTimeout(() => {
-      setFilters((prev) => ({ ...prev, search: val }));
-    }, 300);
+    setFilters((prev) => ({ ...prev, search: val }));
   };
 
   const handleProjectType = (val: string): void => {
@@ -1068,19 +1195,18 @@ const isIndeterminate =
 
   // ✅ SINGLE effect — refetch whenever any filter changes
   useEffect(() => {
-    // Page-specific effects load the initial data. Defer filter fetching until
-    // after mount so React Strict Mode cannot create a duplicate active-table
-    // request before the first table response settles.
+    // Page-specific effects load the initial data. Skip the initial mount run
+    // so we never trigger a duplicate request + shimmer cycle on load.
     if (!isFilterFetchReady.current) {
-      filterFetchReadyTimer.current = setTimeout(() => {
-        isFilterFetchReady.current = true;
-      }, 0);
+      isFilterFetchReady.current = true;
+      return;
+    }
 
-      return () => {
-        if (filterFetchReadyTimer.current) {
-          clearTimeout(filterFetchReadyTimer.current);
-        }
-      };
+    // Tab switches already trigger a direct fetch via the currentTab effect;
+    // avoid double-fetching when filters reset on tab switch.
+    if (skipNextFilterFetchRef.current) {
+      skipNextFilterFetchRef.current = false;
+      return;
     }
 
     if (debounceRef.current) {
@@ -1100,7 +1226,7 @@ const isIndeterminate =
         setAssignedCurrentPage(1);
         getAssignedLeadData();
       }
-    }, 400);
+    }, 250);
 
     return () => {
       if (debounceRef.current) {
@@ -1109,8 +1235,11 @@ const isIndeterminate =
     };
   }, [filters, dateFilter, sourceFilter, salesPersonFilter, assignFilter]);
 
-  // ✅ SINGLE effect — reset everything when switching tabs
+  // ✅ SINGLE effect — reset everything ONLY when switching tabs (not on initial mount)
   useEffect(() => {
+    if (prevTabRef.current === currentTab) return;
+    prevTabRef.current = currentTab;
+    skipNextFilterFetchRef.current = true;
     setFilters({
       type: "",
       search: "",
@@ -1689,6 +1818,20 @@ const isIndeterminate =
                 />
               </div>
 
+              {viewMode === "kanban" && (
+                <select
+                  aria-label="Leads to load on board"
+                  value={String(kanbanLimit)}
+                  onChange={(e) => handleKanbanLimitChange(e.target.value)}
+                  className="rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-[13px] font-medium text-slate-700 outline-none transition hover:border-cyan-200 focus:border-cyan-500 dark:border-slate-500 dark:bg-slate-700 dark:text-slate-200"
+                >
+                  <option value="50">50</option>
+                  <option value="100">100</option>
+                  <option value="300">300</option>
+                  <option value="all">All</option>
+                </select>
+              )}
+
               {canConfigureLeads && <button onClick={openConfiguration} className="inline-flex shrink-0 items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-[13px] font-medium text-slate-600 transition hover:border-cyan-200 hover:bg-cyan-50/50 hover:text-cyan-700 dark:border-slate-500 dark:bg-slate-700 dark:text-slate-200 dark:hover:bg-slate-600"><Settings2 size={16} />Lead configuration</button>}
               {hasPermission(PERMISSIONS.createLead) ? (
                 <Link
@@ -2110,6 +2253,10 @@ const isIndeterminate =
                   leads={currentLeadData}
                   onStatusChange={handleStatusChange}
                   onDelete={isAdmin ? handleDelete : undefined}
+                  hasMore={kanbanLimit !== "all" && currentLeadData.length < kanbanTotal}
+                  totalCount={kanbanTotal}
+                  loadingMore={isLoadingMoreKanban}
+                  onLoadMore={handleKanbanLoadMore}
                 />
               )}
             </div>
