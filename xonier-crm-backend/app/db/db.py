@@ -47,6 +47,9 @@ from app.db.models.campaign_model import CampaignModel
 from app.db.models.campaign_lead_model import CampaignLeadModel
 from app.db.models.call_session_model import CallSessionModel
 from app.db.models.google_calendar_connection_model import GoogleCalendarConnectionModel
+from app.db.models.support_ticket_model import SupportTicketModel
+from app.db.models.ticket_comment_model import TicketCommentModel
+from app.db.models.ticket_settings_model import TicketSettingsModel
 
 
 settings = get_setting()
@@ -79,7 +82,7 @@ async def connect_db():
 
         await init_beanie(
             database=db,
-            document_models=[UserModel, PermissionModel, UserRoleModel, OtpModel, EnquiryModel, TeamModel, TeamCategoryModel, LeadsModel, OrganizationModel, PersonModel, CustomFieldModel, UserFormModel, DealModel, CalenderEventModel, QuotationModel, QuotationHistoryModel, NoteModel, UserCustomFieldModel, ActivityModel, TelephoneNumbersModel, SMSHistory, EmailTemplateModel, EmailHistoryModel, TaskCategoryModel, TaskActivityModel, TaskStatusModel, TaskModel, NextActionModel, TaskRemarkModel, TaskReportModel, SubTaskModel, InvoiceModel, TaskTimeLogModel, FeatureModel, PlanModel, CompanyModel, SubscriptionModel, QueryModel, NotificationModel, PaymentModel, CampaignModel, CampaignLeadModel, CallSessionModel, GoogleCalendarConnectionModel]
+            document_models=[UserModel, PermissionModel, UserRoleModel, OtpModel, EnquiryModel, TeamModel, TeamCategoryModel, LeadsModel, OrganizationModel, PersonModel, CustomFieldModel, UserFormModel, DealModel, CalenderEventModel, QuotationModel, QuotationHistoryModel, NoteModel, UserCustomFieldModel, ActivityModel, TelephoneNumbersModel, SMSHistory, EmailTemplateModel, EmailHistoryModel, TaskCategoryModel, TaskActivityModel, TaskStatusModel, TaskModel, NextActionModel, TaskRemarkModel, TaskReportModel, SubTaskModel, InvoiceModel, TaskTimeLogModel, FeatureModel, PlanModel, CompanyModel, SubscriptionModel, QueryModel, NotificationModel, PaymentModel, CampaignModel, CampaignLeadModel, CallSessionModel, GoogleCalendarConnectionModel, SupportTicketModel, TicketCommentModel, TicketSettingsModel]
         )
         await db["sales_lead_tasks"].create_indexes([
             IndexModel([("companyId", 1), ("assigneeId", 1), ("status", 1), ("dueDate", 1)]),

@@ -801,5 +801,48 @@ PERMISSIONS = [
         "title": "read reports",
         "description": "Permission to view CRM, department, and team performance reports",
     },
+    # SUPPORT TICKETS
+    {
+        "code": "ticket:read",
+        "module": "ticket",
+        "action": "read",
+        "title": "read support tickets",
+        "description": "Permission to view support tickets (managers see all, agents only assigned)",
+    },
+    {
+        "code": "ticket:create",
+        "module": "ticket",
+        "action": "create",
+        "title": "create support tickets",
+        "description": "Permission to manually create support tickets",
+    },
+    {
+        "code": "ticket:update",
+        "module": "ticket",
+        "action": "update",
+        "title": "update support tickets",
+        "description": "Permission to change ticket status/priority and add comments",
+    },
+    {
+        "code": "ticket:assign",
+        "module": "ticket",
+        "action": "assign",
+        "title": "assign support tickets",
+        "description": "Permission to assign tickets; also grants visibility of all tickets",
+    },
+    {
+        "code": "ticket:delete",
+        "module": "ticket",
+        "action": "delete",
+        "title": "delete support tickets",
+        "description": "Permission to delete support tickets",
+    },
+    {
+        "code": "ticket:settings",
+        "module": "ticket",
+        "action": "settings",
+        "title": "manage ticket settings",
+        "description": "Permission to manage SLA rules, API key and website integration",
+    },
 
 ]

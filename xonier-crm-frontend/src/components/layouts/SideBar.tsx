@@ -968,6 +968,21 @@ const isSuperAdmin = auth.user?.userRole?.some(
                 </Link>
               </li>
             )}
+            {hasPermission(PERMISSIONS.readTicket) && hasFeature(FEATURES.CRM) && !auth.isAdmin && (
+              <li>
+                <Link
+                  href="/customer-support"
+                  onClick={handleNavClick("/customer-support")}
+                  aria-current={isActive("/customer-support") ? "page" : undefined}
+                  className={`${isActive("/customer-support")
+                    ? "border-[#01728e] bg-[#01728e]/10 text-[#01728e] dark:bg-[#01728e]/20 dark:text-[#5aa8ba]"
+                    : "border-transparent"} flex items-center gap-3 rounded-md border-l-2 px-4 py-2.5 text-sm transition-colors hover:bg-cyan-600/10`}
+                >
+                  <LuTicket className="text-lg" />
+                  {t("customer_support", { defaultValue: "Customer Support" })}
+                </Link>
+              </li>
+            )}
             {((hasPermission(PERMISSIONS.readClient) || hasPermission(PERMISSIONS.readLead) || hasPermission(PERMISSIONS.readDeal)) && (hasFeature(FEATURES.CRM)) && !auth.isAdmin) && <li>
               <Link
                 href="/clients"

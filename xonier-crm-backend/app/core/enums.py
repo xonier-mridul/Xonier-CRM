@@ -1175,3 +1175,22 @@ class DEPARTMENT_TYPE(str, Enum):
     DEVELOPMENT = "development"
     OTHER = "other"
 
+
+class TICKET_STATUS(str, Enum):
+    OPEN = "open"
+    IN_PROGRESS = "in_progress"
+    WAITING = "waiting"
+    RESOLVED = "resolved"
+    CLOSED = "closed"
+
+
+class TICKET_PRIORITY(str, Enum):
+    LOW = "low"
+    MEDIUM = "medium"
+    HIGH = "high"
+    URGENT = "urgent"
+
+
+class TICKET_SOURCE(str, Enum):
+    WEBSITE = "website"
+    MANUAL = "manual"

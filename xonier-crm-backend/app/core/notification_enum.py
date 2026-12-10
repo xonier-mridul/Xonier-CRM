@@ -39,6 +39,11 @@ class NOTIFICATION_TYPE(str, Enum):
     USER_INVITED = "user_invited"
     USER_REGISTERED = "user_registered"
 
+    TICKET_CREATED = "ticket_created"
+    TICKET_ASSIGNED = "ticket_assigned"
+    TICKET_SLA_WARNING = "ticket_sla_warning"
+    TICKET_SLA_BREACHED = "ticket_sla_breached"
+
     GENERAL = "general"
     SYSTEM = "system"
 
@@ -52,6 +57,7 @@ class NOTIFICATION_ENTITY_TYPE(str, Enum):
     INVOICE = "invoice"
     USER = "user"
     COMPANY = "company"
+    TICKET = "ticket"
     GENERAL = "general"
     SYSTEM = "system"
 

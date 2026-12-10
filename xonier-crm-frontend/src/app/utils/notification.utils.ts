@@ -18,6 +18,8 @@ export const getNotificationIcon = (entityType: NotificationEntityType): string 
       return "👥";
     case NotificationEntityType.COMPANY:
       return "🏢";
+    case NotificationEntityType.TICKET:
+      return "🎫";
     case NotificationEntityType.SYSTEM:
       return "⚙️";
     default:
@@ -58,6 +60,8 @@ export const getNotificationLink = (notification: Notification): string | null =
       return `/users/${notification.entityId}`;
     case NotificationEntityType.COMPANY:
       return `/companies/${notification.entityId}`;
+    case NotificationEntityType.TICKET:
+      return `/customer-support/${notification.entityId}`;
     default:
       return null;
   }

@@ -81,6 +81,9 @@ from app.core.chat_runtime import chat_runtime
 from app.routes.google_calendar_route import router as google_calendar_router
 from app.routes.follow_up_route import router as follow_up_router
 from app.routes.organization_route import organization_router, person_router
+from app.routes.support_ticket_route import router as support_ticket_router, public_router as public_ticket_router
+from app.middlewares.public_cors_middleware import PublicApiCORSMiddleware
+from app.jobs.ticket_sla_job import check_ticket_sla
 
 settings = get_setting()
 
@@ -109,6 +112,14 @@ async def lifespan(app: FastAPI):
         send_next_action_reminders,
         trigger=IntervalTrigger(minutes=1),
         id="next_action_reminder_job",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+    notification_scheduler.add_job(
+        check_ticket_sla,
+        trigger=IntervalTrigger(minutes=2),
+        id="ticket_sla_job",
         replace_existing=True,
         max_instances=1,
         coalesce=True,
@@ -166,6 +177,9 @@ async def rate_limit_handler(request, exc):
     
 
 app.add_middleware(AuthMiddleware)
+
+# Outermost: public (customer-website) endpoints bypass the CRM-only CORS policy.
+app.add_middleware(PublicApiCORSMiddleware)
 
 
 app.include_router(user_role_router, prefix="/api/user-role")
@@ -233,6 +247,8 @@ app.include_router(organization_router, prefix="/api/organizations", tags=["Orga
 app.include_router(organization_router, prefix="/api/organization", tags=["Organizations"])
 app.include_router(person_router, prefix="/api/people", tags=["People"])
 app.include_router(person_router, prefix="/api/person", tags=["People"])
+app.include_router(support_ticket_router, prefix="/api/support-ticket", tags=["Support Tickets"])
+app.include_router(public_ticket_router, prefix="/api/public/tickets", tags=["Public Support Tickets"])
 
 app.add_exception_handler(HTTPException, http_exception_handler)
 app.add_exception_handler(AppException, app_exception_handler)
