@@ -38,22 +38,41 @@ export const useFeatures = () => {
     return plan.features ?? [];
   }, [user]);
 
+  const featureOverrides = useMemo<Record<string, any>>(() => {
+    const company: any = user?.companyId;
+    if (company && typeof company === "object" && company.featureOverrides) {
+      return company.featureOverrides as Record<string, any>;
+    }
+    return {};
+  }, [user]);
+
   const hasFeature = useMemo(() => {
-    
     return (featureCode: string): boolean => {
-      
-        if(isAdmin) return true
+      if (isAdmin) return true;
+      const override = featureOverrides[featureCode];
+      if (override !== undefined && override !== null) {
+        return !!override.is_enabled;
+      }
       if (!features.length) return false;
       const match = features.find((f) => {
         if (!isFeature(f.feature)) return false;
         return f.feature.feature_key === featureCode;
       });
-      return !!match && match.is_enabled;
+      if (match) return match.is_enabled;
+      if (featureCode === "referral:feature") {
+        const crmMatch = features.find(
+          (f) => isFeature(f.feature) && f.feature.feature_key === "crm:feature"
+        );
+        return !!crmMatch && crmMatch.is_enabled;
+      }
+      return false;
     };
-  }, [features]);
+  }, [features, featureOverrides, isAdmin]);
 
   const getFeature = useMemo(() => {
     return (featureCode: string): PlanFeature | null => {
+      const override = featureOverrides[featureCode];
+      if (override) return override as PlanFeature;
       return (
         features.find((f) => {
           if (!isFeature(f.feature)) return false;
@@ -61,20 +80,28 @@ export const useFeatures = () => {
         }) ?? null
       );
     };
-  }, [features]);
+  }, [features, featureOverrides]);
 
   const isUnlimited = useMemo(() => {
     return (featureCode: string): boolean => {
+      const override = featureOverrides[featureCode];
+      if (override !== undefined && override !== null) {
+        return !!override.is_unlimited;
+      }
       const f = features.find((f) => {
         if (!isFeature(f.feature)) return false;
         return f.feature.feature_key === featureCode;
       });
       return !!f && f.is_unlimited;
     };
-  }, [features]);
+  }, [features, featureOverrides]);
 
   const getLimit = useMemo(() => {
     return (featureCode: string): number | null => {
+      const override = featureOverrides[featureCode];
+      if (override !== undefined && override !== null) {
+        return override.limit_override ?? override.limit ?? null;
+      }
       const f = features.find((f) => {
         if (!isFeature(f.feature)) return false;
         return f.feature.feature_key === featureCode;
@@ -82,7 +109,7 @@ export const useFeatures = () => {
       if (!f) return null;
       return f.limit_override ?? f.limit ?? null;
     };
-  }, [features]);
+  }, [features, featureOverrides]);
 
   return { hasFeature, getFeature, isUnlimited, getLimit };
 };

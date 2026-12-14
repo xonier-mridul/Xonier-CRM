@@ -14,6 +14,15 @@ from app.db.models.base_model import BaseDocument
 crypto = Encryption()
 
 
+class FeatureOverride(BaseModel):
+    """Per-company entitlement override (Zoho-style add-on toggle & quota)."""
+    is_enabled: bool = True
+    is_unlimited: bool = False
+    limit: Optional[int] = None
+    limit_override: Optional[int] = None
+    capabilities: dict[str, bool] = Field(default_factory=dict)
+
+
 class CompanyModel(Document):
     companyId:str
     # Current and previous login codes stay reserved to the same tenant.
@@ -43,6 +52,7 @@ class CompanyModel(Document):
     dealAttentionThresholds: dict[str, int] = Field(default_factory=dict)
     paymentMethods: List[str] = Field(default_factory=list)
     paymentTerms: List[str] = Field(default_factory=list)
+    featureOverrides: dict[str, FeatureOverride] = Field(default_factory=dict)
 
     status: Optional[COMPANY_STATUS] = None
     createdAt: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))

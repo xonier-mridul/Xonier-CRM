@@ -65,5 +65,13 @@ FEATURE_DATA = [
         "status": FEATURE_STATUS.ACTIVE.value,
         "system": True
     },
+    {
+        "name": "Referral & Partner Program",
+        "sortDescription": "Multi-tenant partner portal, referral tracking links, ownership locks, and commission payouts",
+        "description": "Enables an isolated external Partner Portal, referral tracking codes/links, phone deduplication & lead locks, open pool routing, configurable commission plans, partner tiers, and payout ledger workflows",
+        "feature_key": "referral:feature",
+        "status": FEATURE_STATUS.ACTIVE.value,
+        "system": True
+    },
 
 ]

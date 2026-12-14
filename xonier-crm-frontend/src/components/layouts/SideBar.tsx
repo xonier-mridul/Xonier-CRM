@@ -36,7 +36,7 @@ import { useFeatures } from "@/src/hooks/useFeatures";
 import { useTranslation } from "react-i18next";
 import { LuTicket } from "react-icons/lu";
 import { ChatNavLink } from "@/src/components/chat/ChatProvider";
-import { FaWhatsapp, FaLinkedin } from "react-icons/fa";
+import { FaWhatsapp, FaLinkedin, FaHandshake } from "react-icons/fa";
 
 
 const SubDot = () => (
@@ -150,6 +150,9 @@ const SideBar = () => {
     if (pathname.startsWith("/reports") || pathname.startsWith("/report/create")) {
       setOpenMenu("task")
     }
+    if (pathname.startsWith("/referral-program")) {
+      setOpenMenu("referral")
+    }
 
 
   }, [pathname]);
@@ -204,6 +207,8 @@ const SideBar = () => {
         );
       case "task":
         return pathname.startsWith("/task")|| pathname.startsWith("/category") || pathname.startsWith("/status")|| pathname.startsWith("/reports") || pathname.startsWith("/report/create");
+      case "referral":
+        return pathname.startsWith("/referral-program");
       default:
         return false;
     }
@@ -219,6 +224,20 @@ const isCompanyAdmin = auth.user?.userRole?.some(
 const isSuperAdmin = auth.user?.userRole?.some(
   (role) => role.code === "SUPER_ADMIN"
 );
+
+const canManageReferral =
+  !!isCompanyAdmin ||
+  hasPermission(PERMISSIONS.manageReferral) ||
+  hasPermission(PERMISSIONS.settingsReferral) ||
+  hasPermission(PERMISSIONS.payoutReferral);
+
+const canAccessReferralModule =
+  !isSuperAdmin &&
+  !auth.isAdmin &&
+  hasFeature(FEATURES.REFERRAL) &&
+  (canManageReferral ||
+    hasPermission(PERMISSIONS.readReferral) ||
+    hasPermission(PERMISSIONS.readLead));
 
   const handleNavClick = (targetPath: string) => (e: React.MouseEvent) => {
     if (typeof window !== "undefined") {
@@ -949,6 +968,166 @@ const isSuperAdmin = auth.user?.userRole?.some(
                         {t("enquiry")}
                       </Link>
                     </li>}
+                  </motion.ul>
+                )}
+              </AnimatePresence>
+            </li>}
+            {canAccessReferralModule && <li>
+              <button
+                onClick={() => toggleMenu("referral")}
+                className={`${isMenuActive("referral")
+                  ? "dark:text-[#5aa8ba] text-[#01728e] border-l-2 bg-[#01728e]/10 dark:bg-[#01728e]/20 border-[#01728e] dark:border-[#5aa8ba]"
+                  : "border-l-2 border-transparent"
+                  } flex w-full items-center justify-between px-4 py-2.5 rounded-md text-sm hover:bg-cyan-600/10 transition-all`}
+              >
+                <span className="flex items-center gap-3">
+                  <span className={`${isMenuActive("referral") ? "bg-[#01728e]/10 dark:bg-[#01728e]/20 text-[#01728e] dark:text-[#5aa8ba] w-8 border border-[#01728e] dark:border-none items-center h-8 flex justify-center rounded-xl" : ""}`}>
+                    <FaHandshake className="text-lg" />
+                  </span>
+                  {t("referral_program", { defaultValue: "Referral Program" })}
+                </span>
+                <IoChevronDown
+                  className={`transition-transform ${openMenu === "referral" ? "rotate-180" : ""}`}
+                />
+              </button>
+
+              <AnimatePresence>
+                {openMenu === "referral" && (
+                  <motion.ul
+                    initial={{ height: 0, opacity: 0 }}
+                    animate={{ height: "auto", opacity: 1 }}
+                    exit={{ height: 0, opacity: 0 }}
+                    transition={{ duration: 0.25 }}
+                    className="ml-8 mt-1 flex flex-col gap-1 overflow-hidden"
+                  >
+                    {canManageReferral ? (
+                      <>
+                        <li>
+                          <Link
+                            href="/referral-program"
+                            onClick={handleNavClick("/referral-program")}
+                            className={`${pathname === "/referral-program"
+                              ? "dark:text-[#5aa8ba] text-[#01728e] border-l-2 bg-[#01728e]/10 dark:bg-[#01728e]/20 border-[#01728e] dark:border-[#5aa8ba]"
+                              : "border-l-2 border-transparent"
+                              } flex items-center gap-2.5 px-3 py-2 text-sm rounded-md hover:bg-cyan-600/5 transition-all`}
+                          >
+                            <SubDot />
+                            Overview
+                          </Link>
+                        </li>
+                        <li>
+                          <Link
+                            href="/referral-program/partners"
+                            onClick={handleNavClick("/referral-program/partners")}
+                            className={`${isActive("/referral-program/partners")
+                              ? "dark:text-[#5aa8ba] text-[#01728e] border-l-2 bg-[#01728e]/10 dark:bg-[#01728e]/20 border-[#01728e] dark:border-[#5aa8ba]"
+                              : "border-l-2 border-transparent"
+                              } flex items-center gap-2.5 px-3 py-2 text-sm rounded-md hover:bg-cyan-600/5 transition-all`}
+                          >
+                            <SubDot />
+                            Partners
+                          </Link>
+                        </li>
+                        <li>
+                          <Link
+                            href="/referral-program/commission-plans"
+                            onClick={handleNavClick("/referral-program/commission-plans")}
+                            className={`${isActive("/referral-program/commission-plans")
+                              ? "dark:text-[#5aa8ba] text-[#01728e] border-l-2 bg-[#01728e]/10 dark:bg-[#01728e]/20 border-[#01728e] dark:border-[#5aa8ba]"
+                              : "border-l-2 border-transparent"
+                              } flex items-center gap-2.5 px-3 py-2 text-sm rounded-md hover:bg-cyan-600/5 transition-all`}
+                          >
+                            <SubDot />
+                            Commission Plans
+                          </Link>
+                        </li>
+                        <li>
+                          <Link
+                            href="/referral-program/leads"
+                            onClick={handleNavClick("/referral-program/leads")}
+                            className={`${isActive("/referral-program/leads")
+                              ? "dark:text-[#5aa8ba] text-[#01728e] border-l-2 bg-[#01728e]/10 dark:bg-[#01728e]/20 border-[#01728e] dark:border-[#5aa8ba]"
+                              : "border-l-2 border-transparent"
+                              } flex items-center gap-2.5 px-3 py-2 text-sm rounded-md hover:bg-cyan-600/5 transition-all`}
+                          >
+                            <SubDot />
+                            Referral Leads
+                          </Link>
+                        </li>
+                        <li>
+                          <Link
+                            href="/referral-program/open-pool"
+                            onClick={handleNavClick("/referral-program/open-pool")}
+                            className={`${isActive("/referral-program/open-pool")
+                              ? "dark:text-[#5aa8ba] text-[#01728e] border-l-2 bg-[#01728e]/10 dark:bg-[#01728e]/20 border-[#01728e] dark:border-[#5aa8ba]"
+                              : "border-l-2 border-transparent"
+                              } flex items-center gap-2.5 px-3 py-2 text-sm rounded-md hover:bg-cyan-600/5 transition-all`}
+                          >
+                            <SubDot />
+                            Open Pool
+                          </Link>
+                        </li>
+                        {(isCompanyAdmin || hasPermission(PERMISSIONS.payoutReferral)) && (
+                          <li>
+                            <Link
+                              href="/referral-program/payouts"
+                              onClick={handleNavClick("/referral-program/payouts")}
+                              className={`${isActive("/referral-program/payouts")
+                                ? "dark:text-[#5aa8ba] text-[#01728e] border-l-2 bg-[#01728e]/10 dark:bg-[#01728e]/20 border-[#01728e] dark:border-[#5aa8ba]"
+                                : "border-l-2 border-transparent"
+                                } flex items-center gap-2.5 px-3 py-2 text-sm rounded-md hover:bg-cyan-600/5 transition-all`}
+                            >
+                              <SubDot />
+                              Payouts
+                            </Link>
+                          </li>
+                        )}
+                        {(isCompanyAdmin || hasPermission(PERMISSIONS.settingsReferral)) && (
+                          <li>
+                            <Link
+                              href="/referral-program/settings"
+                              onClick={handleNavClick("/referral-program/settings")}
+                              className={`${isActive("/referral-program/settings")
+                                ? "dark:text-[#5aa8ba] text-[#01728e] border-l-2 bg-[#01728e]/10 dark:bg-[#01728e]/20 border-[#01728e] dark:border-[#5aa8ba]"
+                                : "border-l-2 border-transparent"
+                                } flex items-center gap-2.5 px-3 py-2 text-sm rounded-md hover:bg-cyan-600/5 transition-all`}
+                            >
+                              <SubDot />
+                              Rules & Settings
+                            </Link>
+                          </li>
+                        )}
+                      </>
+                    ) : (
+                      <>
+                        <li>
+                          <Link
+                            href="/referral-program/my-leads"
+                            onClick={handleNavClick("/referral-program/my-leads")}
+                            className={`${isActive("/referral-program/my-leads")
+                              ? "dark:text-[#5aa8ba] text-[#01728e] border-l-2 bg-[#01728e]/10 dark:bg-[#01728e]/20 border-[#01728e] dark:border-[#5aa8ba]"
+                              : "border-l-2 border-transparent"
+                              } flex items-center gap-2.5 px-3 py-2 text-sm rounded-md hover:bg-cyan-600/5 transition-all`}
+                          >
+                            <SubDot />
+                            My Referral Leads
+                          </Link>
+                        </li>
+                        <li>
+                          <Link
+                            href="/referral-program/open-pool"
+                            onClick={handleNavClick("/referral-program/open-pool")}
+                            className={`${isActive("/referral-program/open-pool")
+                              ? "dark:text-[#5aa8ba] text-[#01728e] border-l-2 bg-[#01728e]/10 dark:bg-[#01728e]/20 border-[#01728e] dark:border-[#5aa8ba]"
+                              : "border-l-2 border-transparent"
+                              } flex items-center gap-2.5 px-3 py-2 text-sm rounded-md hover:bg-cyan-600/5 transition-all`}
+                          >
+                            <SubDot />
+                            Open Pool
+                          </Link>
+                        </li>
+                      </>
+                    )}
                   </motion.ul>
                 )}
               </AnimatePresence>

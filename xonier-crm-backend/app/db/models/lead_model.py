@@ -6,6 +6,7 @@ from app.core.enums import PROJECT_TYPES, SALES_STATUS, PRIORITY, SOURCE, LANGUA
 from datetime import datetime, timezone
 from app.core.security import hash_password, hash_value
 from app.core.crypto import encryptor
+from app.utils.phone_normalizer import hash_normalized_phone
 import phonenumbers
 from pymongo import IndexModel
 from app.db.models.base_model import BaseDocument
@@ -31,6 +32,7 @@ class LeadsModel(BaseDocument):
     hashedEmail: Optional[str] = None
     phone: Optional[str] = None
     hashedPhone: Optional[str] = None
+    normalizedPhoneHash: Optional[str] = None
     linkedin: Optional[str] = None
     
     priority: Optional[PRIORITY] = PRIORITY.MEDIUM.value
@@ -91,6 +93,14 @@ class LeadsModel(BaseDocument):
         indexes = [
             IndexModel([("companyId", 1), ("deletedAt", 1)], name="lead_company_live"),
             IndexModel(
+                [("companyId", 1), ("normalizedPhoneHash", 1)],
+                name="lead_company_normalized_phone",
+                partialFilterExpression={
+                    "normalizedPhoneHash": {"$type": "string"},
+                    "deletedAt": None,
+                },
+            ),
+            IndexModel(
                 [("lead_id", 1)],
                 unique=True,
                 name="unique_lead_id"
@@ -120,18 +130,21 @@ class LeadsModel(BaseDocument):
         if not self.phone:
             self.phone = None
             self.hashedPhone = None
+            self.normalizedPhoneHash = None
             return
         
         if self.id is None:
             plain_phone = self.phone
             self.phone = encryptor.encrypt_data(plain_phone)
             self.hashedPhone = hash_value(plain_phone)
+            self.normalizedPhoneHash = hash_normalized_phone(plain_phone, default_region=self.country)
             return
         
         if "phone" in self.get_changes():
             plain_phone = self.phone
             self.phone = encryptor.encrypt_data(plain_phone)
             self.hashedPhone = hash_value(plain_phone)
+            self.normalizedPhoneHash = hash_normalized_phone(plain_phone, default_region=self.country)
 
 
     @model_validator(mode="before")

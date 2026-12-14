@@ -8,6 +8,7 @@ from beanie import PydanticObjectId
 from app.core.constants import JWT_OPTIONS
 from app.core.tenant import current_company
 from app.core.tenant import system_query
+from app.core.whatsapp_service_auth import is_service_auth_request
 
 repository = UserRepository()
 class AuthMiddleware(BaseHTTPMiddleware):
@@ -19,6 +20,9 @@ class AuthMiddleware(BaseHTTPMiddleware):
         if request.scope["type"] == "websocket":
             await self.app(request.scope, request._receive, request._send)
             return
+
+        if is_service_auth_request(request):
+            return await call_next(request)
 
         delete_cookie = False
         token = None
@@ -37,6 +41,10 @@ class AuthMiddleware(BaseHTTPMiddleware):
 
                 if not payload:
                     delete_cookie = True
+
+                elif payload.get("scope") == "partner":
+                    # Partner portal tokens must never populate internal CRM user state.
+                    request.state.user = False
 
                 else:
                     

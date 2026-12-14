@@ -17,7 +17,10 @@ _SAFE_POPULATED_USER_FIELDS = {
 _SENSITIVE_FIELD_NAMES = {
     "password", "passwordhash", "hashedpassword", "refreshtoken",
     "refreshtokenhash", "hashedrefreshtoken", "accesstoken",
-    "hashedemail", "hashedphone",
+    "hashedemail", "hashedphone", "normalizedphonehash",
+    "taxidencrypted", "secondarytaxidencrypted",
+    "bankaccountencrypted", "routingencrypted",
+    "activationtokenhash",
 }
 
 

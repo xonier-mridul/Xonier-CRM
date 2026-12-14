@@ -82,6 +82,11 @@ from app.routes.google_calendar_route import router as google_calendar_router
 from app.routes.follow_up_route import router as follow_up_router
 from app.routes.organization_route import organization_router, person_router
 from app.routes.support_ticket_route import router as support_ticket_router, public_router as public_ticket_router
+from app.routes.referral_route import (
+    admin_router as referral_admin_router,
+    partner_router as referral_partner_router,
+    public_router as referral_public_router,
+)
 from app.middlewares.public_cors_middleware import PublicApiCORSMiddleware
 from app.jobs.ticket_sla_job import check_ticket_sla
 
@@ -249,6 +254,9 @@ app.include_router(person_router, prefix="/api/people", tags=["People"])
 app.include_router(person_router, prefix="/api/person", tags=["People"])
 app.include_router(support_ticket_router, prefix="/api/support-ticket", tags=["Support Tickets"])
 app.include_router(public_ticket_router, prefix="/api/public/tickets", tags=["Public Support Tickets"])
+app.include_router(referral_admin_router, prefix="/api/referral", tags=["Referral Program"])
+app.include_router(referral_partner_router, prefix="/api/partner", tags=["Partner Portal"])
+app.include_router(referral_public_router, prefix="/api/public/referral", tags=["Public Referral"])
 
 app.add_exception_handler(HTTPException, http_exception_handler)
 app.add_exception_handler(AppException, app_exception_handler)

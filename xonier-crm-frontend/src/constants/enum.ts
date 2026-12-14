@@ -141,6 +141,11 @@ export enum PERMISSIONS {
   assignTicket = "ticket:assign",
   deleteTicket = "ticket:delete",
   settingsTicket = "ticket:settings",
+  readReferral = "referral:read",
+  manageReferral = "referral:manage",
+  payoutReferral = "referral:payout",
+  settingsReferral = "referral:settings",
+  exportReferral = "referral:export",
   createLead = "lead:create",
   readLead = "lead:read",
   viewAssignLeadInformation = "lead:assignView",
@@ -1276,7 +1281,8 @@ export enum FEATURES {
   CHAT = "chat:feature",
   CALENDER = "calender:feature",
   NOTE = "notes:feature",
-  SALES = "sales:feature"
+  SALES = "sales:feature",
+  REFERRAL = "referral:feature"
 
 }
 

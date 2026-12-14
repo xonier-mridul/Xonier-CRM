@@ -844,5 +844,41 @@ PERMISSIONS = [
         "title": "manage ticket settings",
         "description": "Permission to manage SLA rules, API key and website integration",
     },
+    # REFERRAL & PARTNER PROGRAM
+    {
+        "code": "referral:read",
+        "module": "referral",
+        "action": "read",
+        "title": "read referral program",
+        "description": "Permission to view referral dashboard, partners, and partner-attributed leads",
+    },
+    {
+        "code": "referral:manage",
+        "module": "referral",
+        "action": "manage",
+        "title": "manage referral partners and locks",
+        "description": "Permission to approve/suspend partners, resolve conflicts, and extend/release lead locks",
+    },
+    {
+        "code": "referral:payout",
+        "module": "referral",
+        "action": "payout",
+        "title": "manage referral payouts",
+        "description": "Permission to approve, mark paid, or claw back partner commission ledger entries",
+    },
+    {
+        "code": "referral:settings",
+        "module": "referral",
+        "action": "settings",
+        "title": "manage referral settings",
+        "description": "Permission to configure referral program rules, commission plans, tiers, and channels",
+    },
+    {
+        "code": "referral:export",
+        "module": "referral",
+        "action": "export",
+        "title": "export referral audit data",
+        "description": "Permission to export referral leads and payout audit CSV reports",
+    },
 
 ]

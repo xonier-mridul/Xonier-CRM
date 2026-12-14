@@ -90,6 +90,9 @@ class Dependencies:
         if not payload:
             raise AppException(401, "Invalid or expired Tokens", clear_cookies=True)
 
+        if payload.get("scope") == "partner":
+            raise AppException(403, "Partner accounts cannot access internal CRM endpoints")
+
         with system_query():
             user = await self.userRepo.find_by_id(PydanticObjectId(payload["_id"]), populate=["userRole"])
 
@@ -218,12 +221,79 @@ class Dependencies:
 
         request.state.company = company
 
+    async def resolve_company_feature(self, company_id: PydanticObjectId, feature_key: str):
+        """Resolve feature entitlement: per-company override first, then active plan feature."""
+        with system_query():
+            full_company = await self.companyRepo.find_by_id_nested(
+                company_id,
+                populate=[
+                    "subscription",
+                    "subscription.planId",
+                    "subscription.planId.features",
+                    "subscription.planId.features.feature",
+                ],
+            )
+
+        if not full_company:
+            raise AppException(403, "Company not found")
+
+        overrides = getattr(full_company, "featureOverrides", None) or {}
+        override = overrides.get(feature_key)
+        if override is not None:
+            if not override.is_enabled:
+                raise AppException(
+                    403,
+                    f"The '{feature_key}' feature is disabled for this company. Contact support.",
+                )
+            return override
+
+        subscription = getattr(full_company, "subscription", None)
+        if not subscription:
+            raise AppException(
+                402,
+                "No active subscription found. Please subscribe to a plan.",
+            )
+
+        plan = getattr(subscription, "planId", None)
+        if not plan:
+            raise AppException(402, "No plan associated with your subscription.")
+
+        features = getattr(plan, "features", []) or []
+        matched = None
+        for plan_feature in features:
+            feature_doc = getattr(plan_feature, "feature", None)
+            if feature_doc is None:
+                continue
+            key = getattr(feature_doc, "feature_key", None)
+            if key == feature_key:
+                matched = plan_feature
+                break
+
+        if not matched and feature_key == "referral:feature":
+            for plan_feature in features:
+                feature_doc = getattr(plan_feature, "feature", None)
+                if feature_doc is not None and getattr(feature_doc, "feature_key", None) == "crm:feature":
+                    matched = plan_feature
+                    break
+
+        if not matched:
+            raise AppException(
+                403,
+                f"Your current plan does not include the '{feature_key}' feature, Please upgrade.",
+            )
+
+        if not matched.is_enabled:
+            raise AppException(
+                403,
+                f"The '{feature_key}' feature is disabled on your plan. Contact support.",
+            )
+
+        return matched
+
     def feature_access(self, feature_key: str):
-       
         async def checking(request: Request):
             user = request.state.user
 
-            
             if any(
                 role.get("code") == SUPER_ADMIN_CODE
                 for role in user.get("userRole", [])
@@ -234,68 +304,70 @@ class Dependencies:
             if not company:
                 raise AppException(403, "Company context missing")
 
-         
-            with system_query():
-                full_company = await self.companyRepo.find_by_id_nested(
-                    company.id,
-                    populate=[
-                        "subscription",
-                        "subscription.planId",
-                        "subscription.planId.features",
-                        "subscription.planId.features.feature",
-                    ]
-                )
-
-            if not full_company:
-                raise AppException(403, "Company not found")
-
-            subscription = getattr(full_company, "subscription", None)
-            if not subscription:
-                raise AppException(
-                    402,
-                    "No active subscription found. Please subscribe to a plan."
-                )
-
-            plan = getattr(subscription, "planId", None)
-            if not plan:
-                raise AppException(402, "No plan associated with your subscription.")
-
-            features = getattr(plan, "features", []) or []
-
-       
-            matched = None
-            for plan_feature in features:
-                feature_doc = getattr(plan_feature, "feature", None)
-                if feature_doc is None:
-                    continue
-
-               
-                key = (
-                    getattr(feature_doc, "feature_key", None)
-                    if hasattr(feature_doc, "feature_key")
-                    else None
-                )
-
-                if key == feature_key:
-                    matched = plan_feature
-                    break
-
-            if not matched:
-                raise AppException(
-                    403,
-                    f"Your current plan does not include the '{feature_key}' feature, Please upgrade."
-                )
-
-            if not matched.is_enabled:
-                raise AppException(
-                    403,
-                    f"The '{feature_key}' feature is disabled on your plan. Contact support."
-                )
-
-            
+            matched = await self.resolve_company_feature(company.id, feature_key)
             request.state.feature = matched
 
         return checking
+
+    async def partner_authorized(self, request: Request):
+        """Strict authentication guard for external Partner Portal routes (/api/partner/*)."""
+        from app.core.enums import FEATURE, PARTNER_STATUS
+        from app.db.models.referral_partner_model import ReferralPartnerModel
+
+        token = None
+        auth_header = request.headers.get("Authorization")
+        if auth_header and auth_header.startswith("Bearer "):
+            token = auth_header.split(" ", 1)[1].strip()
+        if not token:
+            token = request.cookies.get("partnerAccessToken")
+
+        if not token:
+            raise AppException(401, "Partner session missing, please login")
+
+        payload = verify_access_token(token)
+        if not payload or payload.get("scope") != "partner":
+            raise AppException(401, "Invalid or expired partner session")
+
+        partner_id = payload.get("_id")
+        company_id = payload.get("companyId")
+        if not partner_id or not company_id or not PydanticObjectId.is_valid(str(partner_id)) or not PydanticObjectId.is_valid(str(company_id)):
+            raise AppException(401, "Malformed partner token")
+
+        with system_query():
+            company = await self.companyRepo.find_by_id(PydanticObjectId(company_id))
+            partner = await ReferralPartnerModel.find_one({
+                "_id": PydanticObjectId(partner_id),
+                "companyId": PydanticObjectId(company_id),
+                "deletedAt": None,
+            })
+
+        if not company:
+            raise AppException(403, "Associated company no longer exists")
+
+        blocked = {
+            COMPANY_STATUS.DELETED: (410, "This company no longer exists"),
+            COMPANY_STATUS.SUSPENDED: (403, "This company account is suspended"),
+            COMPANY_STATUS.INACTIVE: (403, "This company account is inactive"),
+            COMPANY_STATUS.PENDING_VERIFICATION: (403, "This company is pending verification"),
+        }
+        if company.status in blocked:
+            code, msg = blocked[company.status]
+            raise AppException(code, msg)
+
+        if not partner:
+            raise AppException(401, "Partner account not found")
+
+        if partner.status != PARTNER_STATUS.ACTIVE:
+            raise AppException(403, f"Partner account status is '{partner.status.value}'")
+
+        feature = await self.resolve_company_feature(company.id, FEATURE.REFERRAL.value)
+
+        current_company.set(str(company.id))
+        is_admin_context.set(False)
+        request.state.company = company
+        request.state.partner = partner
+        request.state.feature = feature
+        return True
 
     def feature_access_with_limit(self, feature_key: str, get_current_count):
        

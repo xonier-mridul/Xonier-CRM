@@ -1087,6 +1087,7 @@ class FEATURE(str, Enum):
     CHAT = "chat:feature",
     CALENDER = "calender:feature",
     NOTE = "notes:feature"
+    REFERRAL = "referral:feature"
 
 
 class PAYMENT_STATUS(str, Enum):
@@ -1194,3 +1195,84 @@ class TICKET_PRIORITY(str, Enum):
 class TICKET_SOURCE(str, Enum):
     WEBSITE = "website"
     MANUAL = "manual"
+
+
+# ─── Referral & Partner Program ───────────────────────────────────────────────
+
+class PARTNER_TYPE(str, Enum):
+    REFERRAL = "referral_partner"
+    CHANNEL = "channel_partner"
+    RESELLER = "reseller"
+    AFFILIATE = "affiliate"
+    STRATEGIC = "strategic"
+
+
+class PARTNER_STATUS(str, Enum):
+    PENDING = "pending"
+    ACTIVE = "active"
+    SUSPENDED = "suspended"
+    REJECTED = "rejected"
+    TERMINATED = "terminated"
+
+
+class PARTNER_ONBOARDING_MODE(str, Enum):
+    SELF_SIGNUP_APPROVAL = "self_signup_approval"
+    INVITE_ONLY = "invite_only"
+    AUTO_APPROVE = "auto_approve"
+
+
+class COMMISSION_EVENT_TYPE(str, Enum):
+    NEW_BUSINESS = "new_business"
+    RENEWAL = "renewal"
+    EXPANSION_LICENCES = "expansion_licences"
+    UPSELL = "upsell"
+    SERVICES_IMPLEMENTATION = "services_implementation"
+    FLAT_WON_BONUS = "flat_won_bonus"
+
+
+class COMMISSION_RATE_TYPE(str, Enum):
+    PERCENTAGE = "percentage"
+    FIXED = "fixed"
+
+
+class COMMISSION_APPROVAL_TRIGGER(str, Enum):
+    DEAL_WON = "deal_won"
+    FIRST_PAYMENT = "first_payment"
+    FULL_INVOICE_PAID = "full_invoice_paid"
+    MANUAL_REVIEW = "manual_review"
+
+
+class POST_RELEASE_COMMISSION_POLICY(str, Enum):
+    NONE = "none"
+    HALF = "half"
+    FULL = "full"
+
+
+class LEAD_ASSIGN_STRATEGY(str, Enum):
+    ROUND_ROBIN = "round_robin"
+    MANUAL = "manual"
+    TEAM_POOL = "team_pool"
+
+
+class REFERRAL_LOCK_STATUS(str, Enum):
+    LOCKED = "locked"
+    RELEASED = "released"
+    CONVERTED = "converted"
+    CLOSED = "closed"
+
+
+class REFERRAL_INTAKE_CHANNEL(str, Enum):
+    PARTNER_PORTAL = "partner_portal"
+    REFERRAL_LINK = "referral_link"
+    API = "api"
+    CSV_IMPORT = "csv_import"
+
+
+class PAYOUT_METHOD_TYPE(str, Enum):
+    BANK_TRANSFER = "bank_transfer"
+    WIRE_SWIFT = "wire_swift"
+    ACH = "ach"
+    UPI = "upi"
+    PIX = "pix"
+    PAYPAL = "paypal"
+    OTHER = "other"
