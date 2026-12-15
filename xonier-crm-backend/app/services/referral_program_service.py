@@ -81,32 +81,51 @@ def _mask_tail(raw: Optional[str], tail: int = 4) -> Optional[str]:
     return cleaned[-tail:]
 
 
-def build_kyc_vault(kyc_payload: Optional[dict], default_country: Optional[str] = None) -> PartnerKycVault:
+def build_kyc_vault(
+    kyc_payload: Optional[dict],
+    default_country: Optional[str] = None,
+    existing: Optional[PartnerKycVault] = None,
+) -> PartnerKycVault:
+    base = existing.model_copy(deep=True) if existing else PartnerKycVault(country=default_country)
     if not kyc_payload:
-        return PartnerKycVault(country=default_country)
+        return base
 
-    tax_id = (kyc_payload.get("taxId") or "").strip().upper() or None
-    sec_tax = (kyc_payload.get("secondaryTaxId") or "").strip().upper() or None
-    bank_acct = re.sub(r"\s+", "", kyc_payload.get("bankAccount") or "") or None
-    routing = (kyc_payload.get("routingCode") or "").strip().upper() or None
+    if kyc_payload.get("country") is not None:
+        base.country = kyc_payload.get("country") or default_country
+    if kyc_payload.get("taxIdType") is not None:
+        base.taxIdType = kyc_payload.get("taxIdType")
+    if kyc_payload.get("secondaryTaxIdType") is not None:
+        base.secondaryTaxIdType = kyc_payload.get("secondaryTaxIdType")
+    if kyc_payload.get("payoutMethod") is not None:
+        base.payoutMethod = kyc_payload.get("payoutMethod") or base.payoutMethod
+    if kyc_payload.get("accountHolderName") is not None:
+        base.accountHolderName = (kyc_payload.get("accountHolderName") or "").strip() or None
+    if kyc_payload.get("bankName") is not None:
+        base.bankName = (kyc_payload.get("bankName") or "").strip() or None
+    if kyc_payload.get("routingCodeLabel") is not None:
+        base.routingCodeLabel = kyc_payload.get("routingCodeLabel")
 
-    return PartnerKycVault(
-        country=kyc_payload.get("country") or default_country,
-        taxIdType=kyc_payload.get("taxIdType"),
-        taxIdEncrypted=encryptor.encrypt_data(tax_id) if tax_id else None,
-        taxIdLast4=_mask_tail(tax_id, 4),
-        secondaryTaxIdType=kyc_payload.get("secondaryTaxIdType"),
-        secondaryTaxIdEncrypted=encryptor.encrypt_data(sec_tax) if sec_tax else None,
-        secondaryTaxIdProvided=bool(sec_tax),
-        payoutMethod=kyc_payload.get("payoutMethod") or "bank_transfer",
-        accountHolderName=(kyc_payload.get("accountHolderName") or "").strip() or None,
-        bankName=(kyc_payload.get("bankName") or "").strip() or None,
-        bankAccountEncrypted=encryptor.encrypt_data(bank_acct) if bank_acct else None,
-        bankAccountLast4=_mask_tail(bank_acct, 4),
-        routingCodeLabel=kyc_payload.get("routingCodeLabel"),
-        routingEncrypted=encryptor.encrypt_data(routing) if routing else None,
-        routingLast4=_mask_tail(routing, 4),
-    )
+    tax_id = (kyc_payload.get("taxId") or "").strip().upper()
+    if tax_id:
+        base.taxIdEncrypted = encryptor.encrypt_data(tax_id)
+        base.taxIdLast4 = _mask_tail(tax_id, 4)
+
+    sec_tax = (kyc_payload.get("secondaryTaxId") or "").strip().upper()
+    if sec_tax:
+        base.secondaryTaxIdEncrypted = encryptor.encrypt_data(sec_tax)
+        base.secondaryTaxIdProvided = True
+
+    bank_acct = re.sub(r"\s+", "", kyc_payload.get("bankAccount") or "")
+    if bank_acct:
+        base.bankAccountEncrypted = encryptor.encrypt_data(bank_acct)
+        base.bankAccountLast4 = _mask_tail(bank_acct, 4)
+
+    routing = (kyc_payload.get("routingCode") or "").strip().upper()
+    if routing:
+        base.routingEncrypted = encryptor.encrypt_data(routing)
+        base.routingLast4 = _mask_tail(routing, 4)
+
+    return base
 
 
 def serialize_partner_safe(partner: ReferralPartnerModel, plan_name: Optional[str] = None) -> dict:
@@ -633,6 +652,17 @@ class ReferralProgramService:
 
         if payload.get("partnerType") is not None:
             partner.partnerType = PARTNER_TYPE(payload["partnerType"])
+
+        for field in ("fullName", "organizationName", "city", "country", "website"):
+            if field in payload and payload[field] is not None:
+                setattr(partner, field, payload[field].strip() if isinstance(payload[field], str) else payload[field])
+
+        if payload.get("kyc") is not None:
+            partner.kyc = build_kyc_vault(
+                payload["kyc"],
+                default_country=partner.country,
+                existing=partner.kyc,
+            )
 
         if actor_id and PydanticObjectId.is_valid(actor_id):
             partner.updatedBy = PydanticObjectId(actor_id)

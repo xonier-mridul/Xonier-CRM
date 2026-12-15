@@ -34,6 +34,8 @@ class DealModel(BaseDocument):
     closedWonReason: Optional[str] = None
     closedLostReason: Optional[str] = None
     originalTrafficSource: Optional[str] = None
+    originPartnerId: Optional[PydanticObjectId] = None
+    referralLeadId: Optional[PydanticObjectId] = None
     inQuotation: bool = False
     status: DEAL_STATUS = DEAL_STATUS.ACTIVE
     createdBy : Link[UserModel]

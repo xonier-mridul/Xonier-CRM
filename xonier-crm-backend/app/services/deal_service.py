@@ -128,6 +128,10 @@ class DealService:
                 if lead:
                     if not payload.get("originalTrafficSource") and getattr(lead, "source", None):
                         extra_deal_fields["originalTrafficSource"] = lead.source
+                    lead_ref = getattr(lead, "referral", None)
+                    if lead_ref and getattr(lead_ref, "originPartnerId", None):
+                        extra_deal_fields["originPartnerId"] = lead_ref.originPartnerId
+                        extra_deal_fields["referralLeadId"] = lead.id
                     if not payload.get("assignedTo") and getattr(lead, "assignedTo", None):
                         first_assignee = lead.assignedTo[0]
                         assignee_oid = getattr(getattr(first_assignee, "ref", None), "id", None) or getattr(

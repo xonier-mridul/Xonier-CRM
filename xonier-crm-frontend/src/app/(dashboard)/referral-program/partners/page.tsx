@@ -9,7 +9,9 @@ import {
   CommissionPlanDTO,
   PartnerStatusValue,
   PartnerTypeValue,
+  PayoutMethodType,
   ReferralPartnerDTO,
+  ReferralSettingsDTO,
 } from "@/src/types/referral/referralProgram.types";
 
 const PARTNER_TYPE_LABELS: Record<PartnerTypeValue, string> = {
@@ -27,10 +29,26 @@ export default function ReferralPartnersPage() {
   const [loading, setLoading] = useState(true);
   const [partners, setPartners] = useState<ReferralPartnerDTO[]>([]);
   const [plans, setPlans] = useState<CommissionPlanDTO[]>([]);
+  const [settings, setSettings] = useState<ReferralSettingsDTO | null>(null);
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [search, setSearch] = useState("");
   const [selectedPlanByPartner, setSelectedPlanByPartner] = useState<Record<string, string>>({});
   const [showCreateModal, setShowCreateModal] = useState(false);
+  const [editingPartner, setEditingPartner] = useState<ReferralPartnerDTO | null>(null);
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [editForm, setEditForm] = useState({
+    fullName: "",
+    organizationName: "",
+    city: "",
+    website: "",
+    taxId: "",
+    secondaryTaxId: "",
+    payoutMethod: "bank_transfer" as PayoutMethodType,
+    accountHolderName: "",
+    bankName: "",
+    bankAccount: "",
+    routingCode: "",
+  });
   const [submitting, setSubmitting] = useState(false);
 
   const [form, setForm] = useState({
@@ -49,13 +67,15 @@ export default function ReferralPartnersPage() {
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
-      const [pRes, planRes] = await Promise.all([
+      const [pRes, planRes, sRes] = await Promise.all([
         ReferralAdminService.listPartners({ status: statusFilter, search }),
         ReferralAdminService.listCommissionPlans(),
+        ReferralAdminService.getSettings(),
       ]);
       const list: ReferralPartnerDTO[] = pRes.data?.data?.partners ?? [];
       setPartners(list);
       setPlans(planRes.data?.data ?? []);
+      setSettings(sRes.data?.data ?? null);
       const planMap: Record<string, string> = {};
       list.forEach((p) => {
         if (p.commissionPlanId) planMap[p.id] = p.commissionPlanId;
@@ -67,6 +87,55 @@ export default function ReferralPartnersPage() {
       setLoading(false);
     }
   }, [statusFilter, search]);
+
+  const openEditModal = (partner: ReferralPartnerDTO) => {
+    setEditingPartner(partner);
+    setEditForm({
+      fullName: partner.fullName || "",
+      organizationName: partner.organizationName || "",
+      city: partner.city || "",
+      website: partner.website || "",
+      taxId: "",
+      secondaryTaxId: "",
+      payoutMethod: partner.kycSummary?.payoutMethod || "bank_transfer",
+      accountHolderName: partner.kycSummary?.accountHolderName || "",
+      bankName: partner.kycSummary?.bankName || "",
+      bankAccount: "",
+      routingCode: "",
+    });
+  };
+
+  const handleSavePartnerDetails = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingPartner) return;
+    setSavingEdit(true);
+    try {
+      await ReferralAdminService.updatePartner(editingPartner.id, {
+        fullName: editForm.fullName.trim() || undefined,
+        organizationName: editForm.organizationName.trim(),
+        city: editForm.city.trim(),
+        website: editForm.website.trim(),
+        kyc: {
+          taxIdType: settings?.kycConfig?.taxIdLabel,
+          taxId: editForm.taxId.trim() || undefined,
+          secondaryTaxIdType: settings?.kycConfig?.secondaryTaxIdLabel || undefined,
+          secondaryTaxId: editForm.secondaryTaxId.trim() || undefined,
+          payoutMethod: editForm.payoutMethod,
+          accountHolderName: editForm.accountHolderName.trim() || undefined,
+          bankName: editForm.bankName.trim() || undefined,
+          bankAccount: editForm.bankAccount.trim() || undefined,
+          routingCode: editForm.routingCode.trim() || undefined,
+        },
+      });
+      toast.success("Partner profile & KYC details updated");
+      setEditingPartner(null);
+      loadData();
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || "Failed to update partner details");
+    } finally {
+      setSavingEdit(false);
+    }
+  };
 
   useEffect(() => {
     if (!isHigherRole) {
@@ -344,22 +413,32 @@ export default function ReferralPartnersPage() {
                       </span>
                     </td>
                     <td className="px-4 py-3 text-right">
-                      {canManagePartners && p.status === "active" && (
-                        <button
-                          onClick={() => handleStatusChange(p.id, "suspended")}
-                          className="rounded border border-slate-300 px-2.5 py-1 text-xs text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300"
-                        >
-                          Suspend
-                        </button>
-                      )}
-                      {canManagePartners && p.status === "suspended" && (
-                        <button
-                          onClick={() => handleStatusChange(p.id, "active")}
-                          className="rounded bg-[#01728e] px-2.5 py-1 text-xs text-white hover:bg-[#015e75]"
-                        >
-                          Reactivate
-                        </button>
-                      )}
+                      <div className="inline-flex items-center gap-1.5">
+                        {canManagePartners && (
+                          <button
+                            onClick={() => openEditModal(p)}
+                            className="rounded border border-[#01728e]/40 px-2.5 py-1 text-xs font-medium text-[#01728e] hover:bg-[#01728e]/10 dark:text-[#5aa8ba]"
+                          >
+                            Edit / KYC
+                          </button>
+                        )}
+                        {canManagePartners && p.status === "active" && (
+                          <button
+                            onClick={() => handleStatusChange(p.id, "suspended")}
+                            className="rounded border border-slate-300 px-2.5 py-1 text-xs text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300"
+                          >
+                            Suspend
+                          </button>
+                        )}
+                        {canManagePartners && p.status === "suspended" && (
+                          <button
+                            onClick={() => handleStatusChange(p.id, "active")}
+                            className="rounded bg-[#01728e] px-2.5 py-1 text-xs text-white hover:bg-[#015e75]"
+                          >
+                            Reactivate
+                          </button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))
@@ -368,6 +447,154 @@ export default function ReferralPartnersPage() {
           </table>
         </div>
       </div>
+
+      {editingPartner && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-xl bg-white p-6 shadow-xl dark:bg-slate-900">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3 dark:border-slate-700">
+              <div>
+                <h2 className="text-lg font-semibold text-slate-900 dark:text-white">
+                  Edit Partner & KYC Vault
+                </h2>
+                <p className="text-xs text-slate-500">
+                  {editingPartner.fullName} ({editingPartner.email}) — leave encrypted fields blank to keep existing values.
+                </p>
+              </div>
+              <button
+                onClick={() => setEditingPartner(null)}
+                className="text-xl text-slate-400 hover:text-slate-600"
+              >
+                ×
+              </button>
+            </div>
+            <form onSubmit={handleSavePartnerDetails} className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <label className="text-xs font-medium text-slate-600 dark:text-slate-300">
+                Full Name
+                <input
+                  value={editForm.fullName}
+                  onChange={(e) => setEditForm({ ...editForm, fullName: e.target.value })}
+                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+                />
+              </label>
+              <label className="text-xs font-medium text-slate-600 dark:text-slate-300">
+                Organization / Agency
+                <input
+                  value={editForm.organizationName}
+                  onChange={(e) => setEditForm({ ...editForm, organizationName: e.target.value })}
+                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+                />
+              </label>
+              <label className="text-xs font-medium text-slate-600 dark:text-slate-300">
+                City
+                <input
+                  value={editForm.city}
+                  onChange={(e) => setEditForm({ ...editForm, city: e.target.value })}
+                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+                />
+              </label>
+              <label className="text-xs font-medium text-slate-600 dark:text-slate-300">
+                Website
+                <input
+                  value={editForm.website}
+                  onChange={(e) => setEditForm({ ...editForm, website: e.target.value })}
+                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+                />
+              </label>
+
+              <div className="col-span-full border-t border-slate-200 pt-3 dark:border-slate-700">
+                <p className="text-xs font-semibold uppercase tracking-wide text-[#01728e] dark:text-[#5aa8ba]">
+                  Tax & Payout Details
+                </p>
+              </div>
+
+              <label className="text-xs font-medium text-slate-600 dark:text-slate-300">
+                {settings?.kycConfig?.taxIdLabel || "Tax ID"}
+                <input
+                  value={editForm.taxId}
+                  onChange={(e) => setEditForm({ ...editForm, taxId: e.target.value })}
+                  placeholder={editingPartner.kycSummary?.taxIdMasked ? `Saved: ${editingPartner.kycSummary.taxIdMasked}` : "Enter tax ID"}
+                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+                />
+              </label>
+              <label className="text-xs font-medium text-slate-600 dark:text-slate-300">
+                {settings?.kycConfig?.secondaryTaxIdLabel || "Secondary Tax ID"}
+                <input
+                  value={editForm.secondaryTaxId}
+                  onChange={(e) => setEditForm({ ...editForm, secondaryTaxId: e.target.value })}
+                  placeholder={editingPartner.kycSummary?.secondaryTaxIdProvided ? "Already saved" : "Optional"}
+                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+                />
+              </label>
+              <label className="text-xs font-medium text-slate-600 dark:text-slate-300">
+                Payout Method
+                <select
+                  value={editForm.payoutMethod}
+                  onChange={(e) => setEditForm({ ...editForm, payoutMethod: e.target.value as PayoutMethodType })}
+                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+                >
+                  <option value="bank_transfer">Bank Transfer</option>
+                  <option value="wire_swift">Wire / SWIFT</option>
+                  <option value="ach">ACH</option>
+                  <option value="upi">UPI</option>
+                  <option value="pix">PIX</option>
+                  <option value="paypal">PayPal</option>
+                </select>
+              </label>
+              <label className="text-xs font-medium text-slate-600 dark:text-slate-300">
+                Account Holder Name
+                <input
+                  value={editForm.accountHolderName}
+                  onChange={(e) => setEditForm({ ...editForm, accountHolderName: e.target.value })}
+                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+                />
+              </label>
+              <label className="text-xs font-medium text-slate-600 dark:text-slate-300">
+                Bank Name
+                <input
+                  value={editForm.bankName}
+                  onChange={(e) => setEditForm({ ...editForm, bankName: e.target.value })}
+                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+                />
+              </label>
+              <label className="text-xs font-medium text-slate-600 dark:text-slate-300">
+                Account / Payout Number
+                <input
+                  value={editForm.bankAccount}
+                  onChange={(e) => setEditForm({ ...editForm, bankAccount: e.target.value })}
+                  placeholder={editingPartner.kycSummary?.bankAccountMasked ? `Saved: ${editingPartner.kycSummary.bankAccountMasked}` : "Enter account number"}
+                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+                />
+              </label>
+              <label className="col-span-full text-xs font-medium text-slate-600 dark:text-slate-300">
+                Routing / IFSC / SWIFT Code
+                <input
+                  value={editForm.routingCode}
+                  onChange={(e) => setEditForm({ ...editForm, routingCode: e.target.value })}
+                  placeholder={editingPartner.kycSummary?.routingMasked ? `Saved: ${editingPartner.kycSummary.routingMasked}` : "Enter routing code"}
+                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+                />
+              </label>
+
+              <div className="col-span-full flex justify-end gap-2 pt-3">
+                <button
+                  type="button"
+                  onClick={() => setEditingPartner(null)}
+                  className="rounded-lg border border-slate-300 px-4 py-2 text-sm text-slate-700 dark:border-slate-700 dark:text-slate-200"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingEdit}
+                  className="rounded-lg bg-[#01728e] px-4 py-2 text-sm font-medium text-white hover:bg-[#015e75] disabled:opacity-50"
+                >
+                  {savingEdit ? "Saving..." : "Save Details"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {showCreateModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">

@@ -10,14 +10,20 @@ from app.schemas.referral_schema import (
     CommissionPlanCreateSchema,
     CommissionPlanUpdateSchema,
     CompanyFeatureOverridePayload,
+    ExtendLockSchema,
     PartnerApproveSchema,
+    PartnerChangePasswordSchema,
     PartnerCreateByAdminSchema,
+    PartnerLeadCreateSchema,
     PartnerLoginSchema,
     PartnerProfileUpdateSchema,
     PartnerRejectSchema,
     PartnerAdminUpdateSchema,
+    PhoneCheckSchema,
     PublicPartnerApplySchema,
+    PublicReferralLeadCreateSchema,
     ReferralSettingsUpdateSchema,
+    ResolveConflictSchema,
 )
 from app.utils.custom_response import successResponse
 
@@ -142,6 +148,54 @@ async def update_partner(request: Request, partner_id: str, payload: PartnerAdmi
     return await controller.update_partner(request, partner_id, payload.model_dump(mode="json", exclude_unset=True))
 
 
+# ─── Phase 2: CRM Admin Leads, Locks & Conflicts ─────────────────────────────
+
+@admin_router.get("/leads", status_code=200, dependencies=_crm_guards("referral:read"))
+async def admin_list_leads(
+    request: Request,
+    filter: Optional[str] = Query(None),
+    search: Optional[str] = Query(None),
+):
+    return await controller.admin_list_leads(request, filter_mode=filter, search=search)
+
+
+@admin_router.post("/leads/{lead_id}/extend-lock", status_code=200, dependencies=_crm_guards("referral:manage"))
+async def admin_extend_lock(request: Request, lead_id: str, payload: ExtendLockSchema):
+    return await controller.admin_extend_lock(request, lead_id, payload.days)
+
+
+@admin_router.post("/leads/{lead_id}/release-early", status_code=200, dependencies=_crm_guards("referral:manage"))
+async def admin_release_early(request: Request, lead_id: str):
+    return await controller.admin_release_early(request, lead_id)
+
+
+@admin_router.get("/conflicts", status_code=200, dependencies=_crm_guards("referral:read"))
+async def admin_list_conflicts(request: Request, status: str = Query("open")):
+    return await controller.admin_list_conflicts(request, status=status)
+
+
+@admin_router.post("/conflicts/{conflict_id}/resolve", status_code=200, dependencies=_crm_guards("referral:manage"))
+async def admin_resolve_conflict(request: Request, conflict_id: str, payload: ResolveConflictSchema):
+    return await controller.admin_resolve_conflict(request, conflict_id, payload.action)
+
+
+# ─── Phase 2: CRM Sales Role (My Referral Leads & Open Pool) ─────────────────
+
+@admin_router.get("/sales/my-leads", status_code=200, dependencies=_crm_guards("lead:read", "referral:read"))
+async def sales_my_leads(request: Request):
+    return await controller.sales_my_leads(request)
+
+
+@admin_router.get("/sales/open-pool", status_code=200, dependencies=_crm_guards("lead:read", "referral:read"))
+async def sales_open_pool(request: Request):
+    return await controller.sales_open_pool(request)
+
+
+@admin_router.post("/sales/open-pool/{lead_id}/claim", status_code=200, dependencies=_crm_guards("lead:update", "referral:manage"))
+async def sales_claim_open_pool(request: Request, lead_id: str):
+    return await controller.sales_claim_open_pool(request, lead_id)
+
+
 # ─── Public: Branded Partner Onboarding (/api/public/referral/*) ─────────────
 
 @public_router.get("/join/{company_slug}/config", status_code=200)
@@ -158,6 +212,30 @@ async def public_apply_partner(request: Request, company_slug: str, payload: Pub
     return await controller.public_apply_partner(
         request,
         company_slug,
+        payload.model_dump(mode="json", exclude={"hp"}),
+    )
+
+
+@public_router.get("/link/{company_slug}/{code}", status_code=200)
+@limiter.limit("60/minute", key_func=_public_rate_key)
+async def public_referral_link(request: Request, company_slug: str, code: str):
+    return await controller.public_referral_link(request, company_slug, code)
+
+
+@public_router.post("/link/{company_slug}/{code}/lead", status_code=201)
+@limiter.limit("15/minute", key_func=_public_rate_key)
+async def public_submit_referral_lead(
+    request: Request,
+    company_slug: str,
+    code: str,
+    payload: PublicReferralLeadCreateSchema,
+):
+    if payload.hp:
+        return successResponse(201, "Enquiry submitted successfully", {"accepted": True})
+    return await controller.public_submit_referral_lead(
+        request,
+        company_slug,
+        code,
         payload.model_dump(mode="json", exclude={"hp"}),
     )
 
@@ -188,3 +266,28 @@ async def partner_me(request: Request):
 @partner_router.patch("/profile", status_code=200, dependencies=[Depends(dependencies.partner_authorized)])
 async def partner_update_profile(request: Request, payload: PartnerProfileUpdateSchema):
     return await controller.partner_update_profile(request, payload.model_dump(mode="json", exclude_unset=True))
+
+
+@partner_router.patch("/change-password", status_code=200, dependencies=[Depends(dependencies.partner_authorized)])
+async def partner_change_password(request: Request, payload: PartnerChangePasswordSchema):
+    return await controller.partner_change_password(request, payload.model_dump(mode="json"))
+
+
+@partner_router.post("/leads/check-phone", status_code=200, dependencies=[Depends(dependencies.partner_authorized)])
+async def partner_check_phone(request: Request, payload: PhoneCheckSchema):
+    return await controller.partner_check_phone(request, payload.phone)
+
+
+@partner_router.post("/leads", status_code=201, dependencies=[Depends(dependencies.partner_authorized)])
+async def partner_submit_lead(request: Request, payload: PartnerLeadCreateSchema):
+    return await controller.partner_submit_lead(request, payload.model_dump(mode="json"))
+
+
+@partner_router.get("/leads", status_code=200, dependencies=[Depends(dependencies.partner_authorized)])
+async def partner_list_leads(request: Request):
+    return await controller.partner_list_leads(request)
+
+
+@partner_router.post("/leads/{lead_id}/request-extension", status_code=200, dependencies=[Depends(dependencies.partner_authorized)])
+async def partner_request_extension(request: Request, lead_id: str):
+    return await controller.partner_request_extension(request, lead_id)

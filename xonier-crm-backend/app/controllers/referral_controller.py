@@ -2,6 +2,7 @@ from typing import Optional
 from fastapi import Request, Response
 
 from app.services.partner_auth_service import PARTNER_REFRESH_COOKIE, PartnerAuthService
+from app.services.referral_lead_service import ReferralLeadService
 from app.services.referral_program_service import ReferralProgramService
 from app.utils.custom_response import successResponse
 
@@ -11,6 +12,15 @@ def _actor_id(request: Request) -> Optional[str]:
     if isinstance(user, dict):
         return str(user.get("id") or user.get("_id") or "") or None
     return None
+
+
+def _actor_name(request: Request) -> str:
+    user = getattr(request.state, "user", None)
+    if isinstance(user, dict):
+        first = user.get("firstName") or ""
+        last = user.get("lastName") or ""
+        return f"{first} {last}".strip() or "Admin"
+    return "Admin"
 
 
 def _client_ip(request: Request) -> Optional[str]:
@@ -24,6 +34,7 @@ class ReferralController:
     def __init__(self):
         self.program_service = ReferralProgramService()
         self.partner_auth_service = PartnerAuthService()
+        self.lead_service = ReferralLeadService()
 
     # ─── Company Admin: Settings ──────────────────────────────────────────────
 
@@ -115,3 +126,75 @@ class ReferralController:
     async def partner_update_profile(self, request: Request, payload: dict):
         data = await self.partner_auth_service.update_profile(request.state.partner, request.state.company, payload)
         return successResponse(200, "Partner profile updated", data)
+
+    async def partner_change_password(self, request: Request, payload: dict):
+        data = await self.partner_auth_service.change_password(request.state.partner, payload)
+        return successResponse(200, "Password updated successfully", data)
+
+    # ─── Phase 2: Partner Portal Leads ───────────────────────────────────────
+
+    async def partner_check_phone(self, request: Request, phone: str):
+        data = await self.lead_service.check_phone_availability(
+            request.state.company, phone, partner=request.state.partner
+        )
+        return successResponse(200, "Phone availability checked", data)
+
+    async def partner_submit_lead(self, request: Request, payload: dict):
+        data = await self.lead_service.submit_partner_lead(
+            request.state.partner, request.state.company, payload
+        )
+        status_code = 202 if data.get("queuedForReview") else 201
+        msg = data.get("message") or "Lead registered and locked to your account"
+        return successResponse(status_code, msg, data)
+
+    async def partner_list_leads(self, request: Request):
+        data = await self.lead_service.list_partner_leads(request.state.partner, request.state.company)
+        return successResponse(200, "Partner leads fetched", data)
+
+    async def partner_request_extension(self, request: Request, lead_id: str):
+        data = await self.lead_service.request_lock_extension(request.state.partner, lead_id)
+        return successResponse(200, "Lock extension request sent", data)
+
+    # ─── Phase 2: Public Customer Referral Link ──────────────────────────────
+
+    async def public_referral_link(self, request: Request, company_slug: str, code: str):
+        data = await self.lead_service.get_public_referral_link(company_slug, code)
+        return successResponse(200, "Referral link loaded", data)
+
+    async def public_submit_referral_lead(self, request: Request, company_slug: str, code: str, payload: dict):
+        data = await self.lead_service.submit_public_referral_lead(company_slug, code, payload)
+        return successResponse(201, "Enquiry submitted successfully", data)
+
+    # ─── Phase 2: CRM Admin & Sales Referral Leads / Open Pool / Conflicts ───
+
+    async def admin_list_leads(self, request: Request, filter_mode: Optional[str] = None, search: Optional[str] = None):
+        data = await self.lead_service.list_company_referral_leads(filter_mode=filter_mode, search=search)
+        return successResponse(200, "Referral leads fetched", data)
+
+    async def admin_extend_lock(self, request: Request, lead_id: str, days: int):
+        data = await self.lead_service.extend_lead_lock(lead_id, days, _actor_name(request))
+        return successResponse(200, f"Lock extended by {days} days", data)
+
+    async def admin_release_early(self, request: Request, lead_id: str):
+        data = await self.lead_service.release_lead_early(lead_id, _actor_name(request))
+        return successResponse(200, "Lead released to Open Pool", data)
+
+    async def admin_list_conflicts(self, request: Request, status: str = "open"):
+        data = await self.lead_service.list_conflicts(status_filter=status)
+        return successResponse(200, "Referral conflicts fetched", data)
+
+    async def admin_resolve_conflict(self, request: Request, conflict_id: str, action: str):
+        data = await self.lead_service.resolve_conflict(conflict_id, action, _actor_id(request))
+        return successResponse(200, "Conflict resolved", data)
+
+    async def sales_my_leads(self, request: Request):
+        data = await self.lead_service.list_my_referral_leads(_actor_id(request) or "")
+        return successResponse(200, "Assigned referral leads fetched", data)
+
+    async def sales_open_pool(self, request: Request):
+        data = await self.lead_service.list_open_pool()
+        return successResponse(200, "Open pool leads fetched", data)
+
+    async def sales_claim_open_pool(self, request: Request, lead_id: str):
+        data = await self.lead_service.claim_open_pool_lead(lead_id, _actor_id(request) or "", _actor_name(request))
+        return successResponse(200, "Lead claimed into your pipeline", data)

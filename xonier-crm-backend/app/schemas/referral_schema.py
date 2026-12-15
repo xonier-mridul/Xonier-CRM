@@ -163,6 +163,12 @@ class PartnerAdminUpdateSchema(BaseModel):
     status: Optional[PARTNER_STATUS] = None
     commissionPlanId: Optional[str] = None
     partnerType: Optional[PARTNER_TYPE] = None
+    fullName: Optional[str] = Field(None, min_length=2, max_length=120)
+    organizationName: Optional[str] = Field(None, max_length=160)
+    city: Optional[str] = Field(None, max_length=100)
+    country: Optional[str] = Field(None, max_length=10)
+    website: Optional[str] = Field(None, max_length=200)
+    kyc: Optional[PartnerKycInput] = None
 
 
 class PartnerLoginSchema(BaseModel):
@@ -179,3 +185,50 @@ class PartnerProfileUpdateSchema(BaseModel):
     website: Optional[str] = Field(None, max_length=200)
     notificationPrefs: Optional[NotificationChannelsInput] = None
     kyc: Optional[PartnerKycInput] = None
+
+
+class PartnerChangePasswordSchema(BaseModel):
+    currentPassword: str = Field(..., min_length=1, max_length=128)
+    newPassword: str = Field(..., min_length=8, max_length=128)
+    confirmNewPassword: str = Field(..., min_length=8, max_length=128)
+
+
+# ─── Phase 2: Lead Attribution, Dedup, Locks & Conflicts ─────────────────────
+
+class PhoneCheckSchema(BaseModel):
+    phone: str = Field(..., min_length=4, max_length=24)
+
+
+class PartnerLeadCreateSchema(BaseModel):
+    fullName: str = Field(..., min_length=2, max_length=160)
+    phone: str = Field(..., min_length=6, max_length=24)
+    email: Optional[EmailStr] = None
+    companyName: Optional[str] = Field(None, max_length=160)
+    city: Optional[str] = Field(None, max_length=100)
+    country: Optional[str] = Field(None, max_length=10)
+    projectType: Optional[str] = Field(None, max_length=80)
+    expectedUsers: Optional[int] = Field(None, ge=1)
+    expectedAnnualValue: Optional[float] = Field(None, ge=0)
+    notes: Optional[str] = Field(None, max_length=2000)
+    consentConfirmed: bool = True
+
+
+class PublicReferralLeadCreateSchema(BaseModel):
+    fullName: str = Field(..., min_length=2, max_length=160)
+    phone: str = Field(..., min_length=6, max_length=24)
+    email: Optional[EmailStr] = None
+    companyName: Optional[str] = Field(None, max_length=160)
+    city: Optional[str] = Field(None, max_length=100)
+    expectedUsers: Optional[int] = Field(None, ge=1)
+    expectedAnnualValue: Optional[float] = Field(None, ge=0)
+    notes: Optional[str] = Field(None, max_length=2000)
+    consentConfirmed: bool = True
+    hp: Optional[str] = None
+
+
+class ExtendLockSchema(BaseModel):
+    days: int = Field(30, ge=1, le=365)
+
+
+class ResolveConflictSchema(BaseModel):
+    action: str = Field(..., pattern=r"^(keep_original|approve_as_new)$")

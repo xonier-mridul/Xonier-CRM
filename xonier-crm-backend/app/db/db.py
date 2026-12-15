@@ -56,6 +56,7 @@ from app.db.models.ticket_settings_model import TicketSettingsModel
 from app.db.models.referral_settings_model import ReferralSettingsModel
 from app.db.models.commission_plan_model import CommissionPlanModel
 from app.db.models.referral_partner_model import ReferralPartnerModel
+from app.db.models.referral_conflict_model import ReferralConflictModel
 
 
 settings = get_setting()
@@ -152,7 +153,7 @@ async def _connect_once():
 
         await ResilientInitializer(
             database=db,
-            document_models=[UserModel, PermissionModel, UserRoleModel, OtpModel, EnquiryModel, TeamModel, TeamCategoryModel, LeadsModel, OrganizationModel, PersonModel, CustomFieldModel, UserFormModel, DealModel, CalenderEventModel, QuotationModel, QuotationHistoryModel, NoteModel, UserCustomFieldModel, ActivityModel, TelephoneNumbersModel, SMSHistory, EmailTemplateModel, EmailHistoryModel, TaskCategoryModel, TaskActivityModel, TaskStatusModel, TaskModel, NextActionModel, TaskRemarkModel, TaskReportModel, SubTaskModel, InvoiceModel, TaskTimeLogModel, FeatureModel, PlanModel, CompanyModel, SubscriptionModel, QueryModel, NotificationModel, PaymentModel, CampaignModel, CampaignLeadModel, CallSessionModel, GoogleCalendarConnectionModel, SupportTicketModel, TicketCommentModel, TicketSettingsModel, ReferralSettingsModel, CommissionPlanModel, ReferralPartnerModel]
+            document_models=[UserModel, PermissionModel, UserRoleModel, OtpModel, EnquiryModel, TeamModel, TeamCategoryModel, LeadsModel, OrganizationModel, PersonModel, CustomFieldModel, UserFormModel, DealModel, CalenderEventModel, QuotationModel, QuotationHistoryModel, NoteModel, UserCustomFieldModel, ActivityModel, TelephoneNumbersModel, SMSHistory, EmailTemplateModel, EmailHistoryModel, TaskCategoryModel, TaskActivityModel, TaskStatusModel, TaskModel, NextActionModel, TaskRemarkModel, TaskReportModel, SubTaskModel, InvoiceModel, TaskTimeLogModel, FeatureModel, PlanModel, CompanyModel, SubscriptionModel, QueryModel, NotificationModel, PaymentModel, CampaignModel, CampaignLeadModel, CallSessionModel, GoogleCalendarConnectionModel, SupportTicketModel, TicketCommentModel, TicketSettingsModel, ReferralSettingsModel, CommissionPlanModel, ReferralPartnerModel, ReferralConflictModel]
         )
         await safe_create_indexes(db["sales_lead_tasks"], [
             IndexModel([("companyId", 1), ("assigneeId", 1), ("status", 1), ("dueDate", 1)]),
@@ -184,6 +185,16 @@ async def _connect_once():
         )
         await safe_create_index(db["leads"], 
             [("followUpAt", 1)], name="follow_up_push_backfill"
+        )
+        await safe_create_index(
+            db["leads"],
+            [("companyId", 1), ("referral.originPartnerId", 1), ("createdAt", -1)],
+            name="leads_referral_partner_idx",
+        )
+        await safe_create_index(
+            db["leads"],
+            [("companyId", 1), ("referral.lockStatus", 1), ("referral.lockExpiresAt", 1)],
+            name="leads_referral_lock_idx",
         )
         await safe_create_index(db["gmail_connections"], 
             [("companyId", 1), ("userId", 1)], unique=True, name="gmail_user_connection"

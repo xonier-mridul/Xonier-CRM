@@ -56,6 +56,24 @@ export const ReferralAdminService = {
       status?: PartnerStatusValue;
       commissionPlanId?: string;
       partnerType?: PartnerTypeValue;
+      fullName?: string;
+      organizationName?: string;
+      city?: string;
+      country?: string;
+      website?: string;
+      kyc?: {
+        country?: string;
+        taxIdType?: string;
+        taxId?: string;
+        secondaryTaxIdType?: string;
+        secondaryTaxId?: string;
+        payoutMethod?: PayoutMethodType;
+        accountHolderName?: string;
+        bankName?: string;
+        bankAccount?: string;
+        routingCodeLabel?: string;
+        routingCode?: string;
+      };
     }
   ) => api.patch(`/referral/partners/${partnerId}`, payload),
 
@@ -70,6 +88,28 @@ export const ReferralAdminService = {
       capabilities?: Record<string, boolean>;
     }
   ) => api.patch(`/referral/companies/${companyId}/feature-override`, payload),
+
+  // Phase 2: Admin Leads, Locks, Conflicts & Sales Pool
+  listLeads: (params?: { filter?: string; search?: string }) => {
+    const qs = new URLSearchParams();
+    if (params?.filter && params.filter !== "all") qs.append("filter", params.filter);
+    if (params?.search) qs.append("search", params.search);
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return api.get(`/referral/leads${suffix}`);
+  },
+  extendLock: (leadId: string, days = 30) =>
+    api.post(`/referral/leads/${leadId}/extend-lock`, { days }),
+  releaseEarly: (leadId: string) =>
+    api.post(`/referral/leads/${leadId}/release-early`, {}),
+  listConflicts: (status = "open") =>
+    api.get(`/referral/conflicts?status=${encodeURIComponent(status)}`),
+  resolveConflict: (conflictId: string, action: "keep_original" | "approve_as_new") =>
+    api.post(`/referral/conflicts/${conflictId}/resolve`, { action }),
+
+  listMyLeads: () => api.get("/referral/sales/my-leads"),
+  listOpenPool: () => api.get("/referral/sales/open-pool"),
+  claimOpenPoolLead: (leadId: string) =>
+    api.post(`/referral/sales/open-pool/${leadId}/claim`, {}),
 };
 
 export const PartnerPortalService = {
@@ -108,6 +148,29 @@ export const PartnerPortalService = {
       routingCode?: string;
     };
   }) => partnerApi.patch("/partner/profile", payload),
+  changePassword: (payload: {
+    currentPassword: string;
+    newPassword: string;
+    confirmNewPassword: string;
+  }) => partnerApi.patch("/partner/change-password", payload),
+
+  // Phase 2: Partner Lead Submission & Tracking
+  checkPhone: (phone: string) => partnerApi.post("/partner/leads/check-phone", { phone }),
+  submitLead: (payload: {
+    fullName: string;
+    phone: string;
+    email?: string;
+    companyName?: string;
+    city?: string;
+    projectType?: string;
+    expectedUsers?: number;
+    expectedAnnualValue?: number;
+    notes?: string;
+    consentConfirmed: boolean;
+  }) => partnerApi.post("/partner/leads", payload),
+  listLeads: () => partnerApi.get("/partner/leads"),
+  requestLockExtension: (leadId: string) =>
+    partnerApi.post(`/partner/leads/${leadId}/request-extension`, {}),
 };
 
 export const ReferralPublicService = {
@@ -143,4 +206,30 @@ export const ReferralPublicService = {
       hp?: string;
     }
   ) => publicApi.post(`/public/referral/join/${encodeURIComponent(companySlug)}/apply`, payload),
+
+  // Phase 2: Public Customer Referral Link
+  getReferralLink: (companySlug: string, code: string) =>
+    publicApi.get(
+      `/public/referral/link/${encodeURIComponent(companySlug)}/${encodeURIComponent(code)}`
+    ),
+  submitReferralLead: (
+    companySlug: string,
+    code: string,
+    payload: {
+      fullName: string;
+      phone: string;
+      email?: string;
+      companyName?: string;
+      city?: string;
+      expectedUsers?: number;
+      expectedAnnualValue?: number;
+      notes?: string;
+      consentConfirmed: boolean;
+      hp?: string;
+    }
+  ) =>
+    publicApi.post(
+      `/public/referral/link/${encodeURIComponent(companySlug)}/${encodeURIComponent(code)}/lead`,
+      payload
+    ),
 };

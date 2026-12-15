@@ -7,7 +7,6 @@ import { toast } from "react-toastify";
 import { ReferralPublicService } from "@/src/services/referralProgram.service";
 import {
   PartnerTypeValue,
-  PayoutMethodType,
   PublicJoinConfigDTO,
 } from "@/src/types/referral/referralProgram.types";
 
@@ -17,7 +16,7 @@ export default function PublicPartnerJoinPage() {
 
   const [config, setConfig] = useState<PublicJoinConfigDTO | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [step, setStep] = useState<1 | 2 | 3>(1);
+  const [step, setStep] = useState<1 | 2>(1);
   const [stepError, setStepError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState<{
@@ -34,12 +33,6 @@ export default function PublicPartnerJoinPage() {
     password: "",
     partnerType: "referral_partner" as PartnerTypeValue,
     city: "",
-    taxId: "",
-    secondaryTaxId: "",
-    payoutMethod: "bank_transfer" as PayoutMethodType,
-    accountHolderName: "",
-    bankAccount: "",
-    routingCode: "",
     agreementAccepted: false,
     consentConfirmed: false,
     hp: "",
@@ -66,7 +59,8 @@ export default function PublicPartnerJoinPage() {
     passwordChecks.lower &&
     passwordChecks.digit;
 
-  const handleNextStep = () => {
+  const handleNextStep = (e?: React.MouseEvent<HTMLButtonElement>) => {
+    e?.preventDefault();
     setStepError(null);
     if (step === 1) {
       if (!form.fullName.trim() || form.fullName.trim().length < 2) {
@@ -86,7 +80,7 @@ export default function PublicPartnerJoinPage() {
         return;
       }
     }
-    setStep((s) => (s + 1) as 1 | 2 | 3);
+    setStep(2);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -106,17 +100,6 @@ export default function PublicPartnerJoinPage() {
         partnerType: form.partnerType,
         city: form.city || undefined,
         country: config?.country || undefined,
-        kyc: {
-          country: config?.country || undefined,
-          taxIdType: config?.kycConfig.taxIdLabel,
-          taxId: form.taxId || undefined,
-          secondaryTaxIdType: config?.kycConfig.secondaryTaxIdLabel || undefined,
-          secondaryTaxId: form.secondaryTaxId || undefined,
-          payoutMethod: form.payoutMethod,
-          accountHolderName: form.accountHolderName || undefined,
-          bankAccount: form.bankAccount || undefined,
-          routingCode: form.routingCode || undefined,
-        },
         agreementAccepted: form.agreementAccepted,
         consentConfirmed: form.consentConfirmed,
         hp: form.hp || undefined,
@@ -200,9 +183,9 @@ export default function PublicPartnerJoinPage() {
             <form onSubmit={handleSubmit} className="space-y-4">
               <div className="flex items-center justify-between">
                 <h2 className="text-lg font-bold">
-                  {step === 1 ? "1. Account Details" : step === 2 ? "2. Tax & Payout Vault" : "3. Agreement"}
+                  {step === 1 ? "1. Account Details" : "2. Terms & Agreement"}
                 </h2>
-                <span className="text-xs text-slate-500">Step {step} of 3</span>
+                <span className="text-xs text-slate-500">Step {step} of 2</span>
               </div>
 
               {/* Honeypot */}
@@ -302,71 +285,6 @@ export default function PublicPartnerJoinPage() {
 
               {step === 2 && (
                 <div className="space-y-3">
-                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-300">
-                    {config.kycConfig.taxIdLabel}
-                    <input
-                      value={form.taxId}
-                      onChange={(e) => setForm({ ...form, taxId: e.target.value })}
-                      className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
-                    />
-                  </label>
-                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-300">
-                    {config.kycConfig.secondaryTaxIdLabel || "Secondary Tax ID"}
-                    <input
-                      value={form.secondaryTaxId}
-                      onChange={(e) => setForm({ ...form, secondaryTaxId: e.target.value })}
-                      className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
-                    />
-                  </label>
-                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-300">
-                    Payout Method
-                    <select
-                      value={form.payoutMethod}
-                      onChange={(e) =>
-                        setForm({ ...form, payoutMethod: e.target.value as PayoutMethodType })
-                      }
-                      className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
-                    >
-                      <option value="bank_transfer">Bank Transfer</option>
-                      <option value="wire_swift">Wire / SWIFT</option>
-                      <option value="ach">ACH</option>
-                      <option value="upi">UPI</option>
-                      <option value="pix">PIX</option>
-                      <option value="paypal">PayPal</option>
-                    </select>
-                  </label>
-                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-300">
-                    Account Holder Name
-                    <input
-                      value={form.accountHolderName}
-                      onChange={(e) => setForm({ ...form, accountHolderName: e.target.value })}
-                      className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
-                    />
-                  </label>
-                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-300">
-                    Account / Payout Number
-                    <input
-                      value={form.bankAccount}
-                      onChange={(e) => setForm({ ...form, bankAccount: e.target.value })}
-                      className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
-                    />
-                  </label>
-                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-300">
-                    Routing / IFSC / SWIFT Code
-                    <input
-                      value={form.routingCode}
-                      onChange={(e) => setForm({ ...form, routingCode: e.target.value })}
-                      className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
-                    />
-                  </label>
-                  <p className="text-xs text-slate-500">
-                    Stored encrypted at rest and displayed masked to company admins.
-                  </p>
-                </div>
-              )}
-
-              {step === 3 && (
-                <div className="space-y-3">
                   {matchedPlan && (
                     <div className="rounded-lg border border-[#01728e]/30 bg-[#01728e]/5 p-3 text-xs">
                       <p className="font-semibold text-[#01728e]">{matchedPlan.name}</p>
@@ -384,6 +302,9 @@ export default function PublicPartnerJoinPage() {
                     <p className="font-semibold">{config.agreementTitle}</p>
                     <p className="mt-1 whitespace-pre-line">{config.agreementBody}</p>
                   </div>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    You can add your tax and payout details anytime later inside your Partner Portal (or your program admin can add them for you).
+                  </p>
                   <label className="flex items-start gap-2 text-xs text-slate-700 dark:text-slate-300">
                     <input
                       type="checkbox"
@@ -417,7 +338,7 @@ export default function PublicPartnerJoinPage() {
                     type="button"
                     onClick={() => {
                       setStepError(null);
-                      setStep((s) => (s - 1) as 1 | 2 | 3);
+                      setStep(1);
                     }}
                     className="rounded-lg border border-slate-300 px-4 py-2 text-sm text-slate-700 dark:border-slate-700 dark:text-slate-200"
                   >
@@ -426,8 +347,9 @@ export default function PublicPartnerJoinPage() {
                 ) : (
                   <span />
                 )}
-                {step < 3 ? (
+                {step < 2 ? (
                   <button
+                    key="btn-continue"
                     type="button"
                     onClick={handleNextStep}
                     className="rounded-lg bg-[#01728e] px-5 py-2 text-sm font-semibold text-white hover:bg-[#015e75]"
@@ -436,6 +358,7 @@ export default function PublicPartnerJoinPage() {
                   </button>
                 ) : (
                   <button
+                    key="btn-submit"
                     type="submit"
                     disabled={submitting}
                     className="rounded-lg bg-[#01728e] px-5 py-2 text-sm font-semibold text-white hover:bg-[#015e75] disabled:opacity-50"

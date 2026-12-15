@@ -89,6 +89,7 @@ from app.routes.referral_route import (
 )
 from app.middlewares.public_cors_middleware import PublicApiCORSMiddleware
 from app.jobs.ticket_sla_job import check_ticket_sla
+from app.jobs.referral_lock_job import process_expired_referral_locks
 
 settings = get_setting()
 
@@ -125,6 +126,14 @@ async def lifespan(app: FastAPI):
         check_ticket_sla,
         trigger=IntervalTrigger(minutes=2),
         id="ticket_sla_job",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+    notification_scheduler.add_job(
+        process_expired_referral_locks,
+        trigger=IntervalTrigger(hours=1),
+        id="referral_lock_expiry_job",
         replace_existing=True,
         max_instances=1,
         coalesce=True,

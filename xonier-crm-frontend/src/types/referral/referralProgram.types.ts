@@ -202,3 +202,100 @@ export interface PartnerSessionDTO {
     kycConfig: ReferralKycConfigDTO;
   };
 }
+
+// ─── Phase 2 DTOs ─────────────────────────────────────────────────────────────
+
+export interface PartnerTimelineItemDTO {
+  at: string;
+  message: string;
+}
+
+export interface PartnerLeadDTO {
+  id: string;
+  leadId: string;
+  fullName: string;
+  companyName?: string | null;
+  city?: string | null;
+  projectType?: string | null;
+  status: string;
+  expectedUsers?: number | null;
+  expectedAnnualValue: number;
+  currency: string;
+  estimatedCommission: number;
+  forecastCommission: number;
+  channel: string;
+  lockStatus: "locked" | "released" | "converted" | "closed";
+  registeredAt: string;
+  lockExpiresAt?: string | null;
+  daysLeft: number;
+  extensionRequested: boolean;
+  timeline: PartnerTimelineItemDTO[];
+}
+
+export interface PartnerLeadsSummaryDTO {
+  totalLeads: number;
+  openLockedCount: number;
+  expiringSoonCount: number;
+  fromLinkCount: number;
+  wonCount: number;
+  forecastCommission: number;
+  potentialCommission: number;
+  currentTier: string;
+  tierBonusPct: number;
+}
+
+export interface CrmReferralLeadDTO {
+  id: string;
+  leadId: string;
+  fullName: string;
+  companyName?: string | null;
+  phone?: string | null;
+  email?: string | null;
+  city?: string | null;
+  status: string;
+  inDeal: boolean;
+  expectedUsers?: number | null;
+  expectedAnnualValue: number;
+  assignedTo: Array<{ id: string; name: string }>;
+  originPartnerId?: string | null;
+  originPartnerName: string;
+  originPartnerCode?: string | null;
+  channel: string;
+  lockStatus: "locked" | "released" | "converted" | "closed";
+  registeredAt: string;
+  lockExpiresAt?: string | null;
+  daysLeft: number;
+  extensionDaysTotal: number;
+  extensionRequestedAt?: string | null;
+  releasedAt?: string | null;
+  releaseReason?: string | null;
+  claimedBy?: { id: string; name: string } | null;
+  timeline: PartnerTimelineItemDTO[];
+}
+
+export interface ReferralConflictDTO {
+  id: string;
+  submittedByPartnerId: string;
+  submittedByPartnerName?: string | null;
+  matchedLeadId: string;
+  matchedPartnerName?: string | null;
+  contactName: string;
+  companyName: string;
+  phone?: string | null;
+  city?: string | null;
+  expectedUsers?: number | null;
+  expectedAnnualValue?: number | null;
+  reason: string;
+  status: string;
+  createdAt?: string | null;
+}
+
+export interface PublicReferralLinkDTO {
+  companyName: string;
+  companySlug: string;
+  currency: string;
+  partnerName: string;
+  partnerCode: string;
+  headline: string;
+  subheadline: string;
+}

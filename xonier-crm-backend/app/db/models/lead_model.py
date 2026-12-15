@@ -2,7 +2,22 @@ from beanie import Document, Link, before_event, Save, Insert, Replace, Pydantic
 from typing import Annotated, Optional, List
 from pydantic import StringConstraints, Field, field_validator, model_validator
 from app.db.models.user_model import UserModel
-from app.core.enums import PROJECT_TYPES, SALES_STATUS, PRIORITY, SOURCE, LANGUAGE_CODE, COUNTRY_CODE, INDUSTRIES, EMPLOYEE_SENIORITY, LEAD_SOURCE_TYPE, CONTACT_STATUS, MEETING_SCHEDULED
+from app.core.enums import (
+    PROJECT_TYPES,
+    SALES_STATUS,
+    PRIORITY,
+    SOURCE,
+    LANGUAGE_CODE,
+    COUNTRY_CODE,
+    INDUSTRIES,
+    EMPLOYEE_SENIORITY,
+    LEAD_SOURCE_TYPE,
+    CONTACT_STATUS,
+    MEETING_SCHEDULED,
+    REFERRAL_INTAKE_CHANNEL,
+    REFERRAL_LOCK_STATUS,
+)
+from pydantic import BaseModel
 from datetime import datetime, timezone
 from app.core.security import hash_password, hash_value
 from app.core.crypto import encryptor
@@ -23,6 +38,29 @@ PhoneNumber = Annotated[
         pattern=r"^\+?[1-9]\d{9,14}$"
     )
 ]
+
+
+class PartnerTimelineEntry(BaseModel):
+    """Partner-safe milestone entry (never exposes internal CRM notes)."""
+    at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    message: str
+
+
+class LeadReferralMetadata(BaseModel):
+    """Immutable partner origin + mutable lock/release lifecycle stored on LeadsModel."""
+    originPartnerId: PydanticObjectId
+    originPartnerCode: Optional[str] = None
+    channel: REFERRAL_INTAKE_CHANNEL = REFERRAL_INTAKE_CHANNEL.PARTNER_PORTAL
+    registeredAt: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    lockExpiresAt: datetime
+    extensionDaysTotal: int = 0
+    extensionRequestedAt: Optional[datetime] = None
+    lockStatus: REFERRAL_LOCK_STATUS = REFERRAL_LOCK_STATUS.LOCKED
+    releasedAt: Optional[datetime] = None
+    releaseReason: Optional[str] = None  # "expired" | "admin_early_release"
+    claimedByUserId: Optional[PydanticObjectId] = None
+    claimedAt: Optional[datetime] = None
+    partnerTimeline: List[PartnerTimelineEntry] = Field(default_factory=list)
 
 class LeadsModel(BaseDocument):
     lead_id: str
@@ -77,6 +115,9 @@ class LeadsModel(BaseDocument):
     leadSource: LEAD_SOURCE_TYPE = LEAD_SOURCE_TYPE.SELF_CREATED.value
     isAssigned: bool = False
     inDeal: bool = False
+    expectedUsers: Optional[int] = Field(None, ge=1)
+    expectedAnnualValue: Optional[float] = Field(None, ge=0)
+    referral: Optional[LeadReferralMetadata] = None
     extraFields: Optional[dict[str, str | int | float | bool | None]] = Field(default=None)
     assignedBy: Optional[Link[UserModel]] = None
     assignedAt: Optional[datetime] = None

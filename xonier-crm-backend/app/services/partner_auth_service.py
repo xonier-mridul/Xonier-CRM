@@ -14,6 +14,7 @@ from app.db.models.company_model import CompanyModel
 from app.db.models.referral_partner_model import PartnerNotificationPrefs, ReferralPartnerModel
 from app.services.referral_program_service import (
     ReferralProgramService,
+    _validate_strong_password,
     build_kyc_vault,
     serialize_partner_safe,
     serialize_plan,
@@ -185,7 +186,25 @@ class PartnerAuthService:
             partner.kyc = build_kyc_vault(
                 payload["kyc"],
                 default_country=partner.country or (company.country.value if company.country else None),
+                existing=partner.kyc,
             )
 
         await partner.save()
         return await self.get_me(partner, company)
+
+    async def change_password(self, partner: ReferralPartnerModel, payload: dict) -> dict:
+        current_pw = payload.get("currentPassword") or ""
+        new_pw = payload.get("newPassword") or ""
+        confirm_pw = payload.get("confirmNewPassword") or ""
+
+        if not partner.compare_password(current_pw):
+            raise AppException(400, "Current password is incorrect")
+        if new_pw != confirm_pw:
+            raise AppException(422, "New password and confirm password do not match")
+        if current_pw == new_pw:
+            raise AppException(422, "New password must be different from your current password")
+
+        _validate_strong_password(new_pw)
+        partner.set_password(new_pw)
+        await partner.save()
+        return {"passwordUpdated": True}

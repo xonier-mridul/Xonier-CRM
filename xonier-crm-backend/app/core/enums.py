@@ -674,6 +674,7 @@ class LEAD_SOURCE_TYPE(str, Enum):
     ADMIN_CREATED = "admin_created"
     MANAGER_CREATED = "manager_created"
     BULK_IMPORTED = "bulk_imported"
+    PARTNER_REFERRED = "partner_referred"
 
 
 class NUMBER_OF_EMPLOYEES(str, Enum):
