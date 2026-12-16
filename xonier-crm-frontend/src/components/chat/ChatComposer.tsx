@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSelector } from "react-redux";
 import type { RootState } from "@/src/store";
 import {
@@ -33,6 +33,7 @@ import { useChat } from "./ChatProvider";
 import { EMOJI_GROUPS } from "./formatMessage";
 
 const MAX_FILES_PER_MESSAGE = 10;
+const ZWS = "\u200B";
 
 const ACCEPT_ATTR = [
   "image/*",
@@ -79,11 +80,84 @@ function chipIcon(file: Attachment) {
   return <FileText size={15} className="shrink-0 text-slate-500" />;
 }
 
+/** Serialize WYSIWYG contentEditable DOM into Slack-style Markdown for storage/delivery. */
+function serializeNode(node: Node): string {
+  if (node.nodeType === Node.TEXT_NODE) {
+    return (node.textContent || "").replace(/\u200B/g, "");
+  }
+  if (node.nodeType !== Node.ELEMENT_NODE) return "";
+  const el = node as HTMLElement;
+  const tag = el.tagName.toLowerCase();
+  if (tag === "br") return "\n";
+
+  const inner = Array.from(el.childNodes).map(serializeNode).join("");
+  const trimmed = inner.trim();
+
+  if (tag === "strong" || tag === "b") {
+    return trimmed ? `*${trimmed}*` : inner;
+  }
+  if (tag === "em" || tag === "i") {
+    return trimmed ? `_${trimmed}_` : inner;
+  }
+  if (tag === "s" || tag === "strike" || tag === "del") {
+    return trimmed ? `~${trimmed}~` : inner;
+  }
+  if (tag === "code") {
+    return trimmed ? `\`${trimmed}\`` : "";
+  }
+  if (tag === "li") {
+    return `- ${inner.replace(/\n+$/, "")}\n`;
+  }
+  if (tag === "ul" || tag === "ol") {
+    return `${inner.endsWith("\n") ? inner : `${inner}\n`}`;
+  }
+  if (tag === "div" || tag === "p") {
+    return `${inner}\n`;
+  }
+  return inner;
+}
+
+function editorToMarkdown(el: HTMLElement | null): string {
+  if (!el) return "";
+  const raw = Array.from(el.childNodes).map(serializeNode).join("");
+  return raw.replace(/\u200B/g, "").replace(/\n{3,}/g, "\n\n").trim();
+}
+
+function closestCodeElement(node: Node | null, root: HTMLElement | null): HTMLElement | null {
+  let curr: Node | null = node;
+  while (curr && curr !== root) {
+    if (curr.nodeType === Node.ELEMENT_NODE && (curr as HTMLElement).tagName.toLowerCase() === "code") {
+      return curr as HTMLElement;
+    }
+    curr = curr.parentNode;
+  }
+  return null;
+}
+
+function getTextBeforeCaret(root: HTMLElement): string {
+  const sel = window.getSelection();
+  if (!sel || sel.rangeCount === 0) return "";
+  const range = sel.getRangeAt(0);
+  if (!root.contains(range.endContainer)) return "";
+  const pre = range.cloneRange();
+  pre.selectNodeContents(root);
+  pre.setEnd(range.endContainer, range.endOffset);
+  return pre.toString().replace(/\u200B/g, "");
+}
+
 interface MentionOption {
   id: string;
   label: string;
   sub?: string;
   isBroadcast?: boolean;
+}
+
+interface ActiveFormats {
+  bold: boolean;
+  italic: boolean;
+  strike: boolean;
+  code: boolean;
+  list: boolean;
 }
 
 export default function ChatComposer({
@@ -125,21 +199,29 @@ export default function ChatComposer({
     for (let i = 0; i < cid.length; i++) hash = (hash * 31 + cid.charCodeAt(i)) | 0;
     return templates[Math.abs(hash) % templates.length];
   }, [cid, firstName, parentId]);
+
   const key = `trakeroo:chat:draft:${uid}:${cid}:${parentId || "main"}`;
-  const [text, setText] = useState("");
+  const [hasText, setHasText] = useState(false);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [uploading, setUploading] = useState<{ name: string; progress: number } | null>(null);
   const [dragging, setDragging] = useState(false);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
   const [emojiOpen, setEmojiOpen] = useState(false);
-  const [mentionQuery, setMentionQuery] = useState<{ start: number; query: string } | null>(null);
+  const [mentionQuery, setMentionQuery] = useState<string | null>(null);
   const [mentionIndex, setMentionIndex] = useState(0);
   const [recording, setRecording] = useState(false);
   const [recordSeconds, setRecordSeconds] = useState(0);
+  const [formats, setFormats] = useState<ActiveFormats>({
+    bold: false,
+    italic: false,
+    strike: false,
+    code: false,
+    list: false,
+  });
 
   const input = useRef<HTMLInputElement>(null);
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const editorRef = useRef<HTMLDivElement>(null);
   const emojiRef = useRef<HTMLDivElement>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const recordChunksRef = useRef<Blob[]>([]);
@@ -152,8 +234,8 @@ export default function ChatComposer({
   const filesEnabled = capabilities?.files !== false;
 
   const mentionOptions = useMemo<MentionOption[]>(() => {
-    if (!mentionQuery) return [];
-    const q = mentionQuery.query.toLowerCase();
+    if (mentionQuery === null) return [];
+    const q = mentionQuery.toLowerCase();
     const list: MentionOption[] = [];
     if (isChannel) {
       if ("channel".startsWith(q)) list.push({ id: "__channel", label: "channel", sub: "Notify everyone in this channel", isBroadcast: true });
@@ -168,31 +250,63 @@ export default function ChatComposer({
     return list.slice(0, 6);
   }, [mentionQuery, members, isChannel, uid]);
 
+  const syncFormatState = useCallback(() => {
+    const el = editorRef.current;
+    if (!el) return;
+    const sel = window.getSelection();
+    const inside = Boolean(sel && sel.rangeCount > 0 && el.contains(sel.anchorNode));
+    if (!inside) {
+      setFormats({ bold: false, italic: false, strike: false, code: false, list: false });
+      return;
+    }
+    try {
+      setFormats({
+        bold: document.queryCommandState("bold"),
+        italic: document.queryCommandState("italic"),
+        strike: document.queryCommandState("strikeThrough"),
+        code: Boolean(closestCodeElement(sel?.anchorNode || null, el)),
+        list: document.queryCommandState("insertUnorderedList"),
+      });
+    } catch {
+      /* ignore unsupported command state */
+    }
+  }, []);
+
   useEffect(() => {
     mounted.current = true;
     const restore = async () => {
       await Promise.resolve();
       try {
         if (!mounted.current) return;
-        setText(sessionStorage.getItem(key) || "");
+        const draft = sessionStorage.getItem(key) || "";
+        if (editorRef.current) {
+          editorRef.current.textContent = draft;
+          setHasText(Boolean(draft.trim()));
+        }
         const saved = JSON.parse(sessionStorage.getItem(`${key}:pending`) || "null") as { command: SendMessage; attachments: Attachment[] } | null;
         if (saved?.command?.clientId && saved.command.parentId === parentId && Array.isArray(saved.attachments)) {
           failed.current = saved.command;
-          setText(saved.command.text);
+          if (editorRef.current) {
+            editorRef.current.textContent = saved.command.text;
+            setHasText(Boolean(saved.command.text.trim()));
+          }
           setAttachments(saved.attachments);
           setError("An earlier message was not confirmed. Send to safely retry it.");
         }
-      } catch { /* private browsing or an invalid saved draft */ }
+      } catch { /* private browsing or invalid saved draft */ }
     };
     void restore();
+
+    document.addEventListener("selectionchange", syncFormatState);
     return () => {
       mounted.current = false;
+      document.removeEventListener("selectionchange", syncFormatState);
       if (recordTimerRef.current) window.clearInterval(recordTimerRef.current);
       if (recorderRef.current && recorderRef.current.state !== "inactive") {
         recorderRef.current.stop();
       }
     };
-  }, [key, parentId]);
+  }, [key, parentId, syncFormatState]);
 
   useEffect(() => {
     if (!emojiOpen) return;
@@ -208,87 +322,163 @@ export default function ChatComposer({
     try { sessionStorage.removeItem(`${key}:pending`); } catch { /* private browsing */ }
   };
 
-  const detectMention = (value: string, cursor: number) => {
-    const before = value.slice(0, cursor);
+  const detectMention = () => {
+    const el = editorRef.current;
+    if (!el) return;
+    const before = getTextBeforeCaret(el);
     const match = before.match(/(?:^|\s)@([^\s@]*)$/);
     if (match) {
-      setMentionQuery({ start: cursor - match[1].length - 1, query: match[1] });
+      setMentionQuery(match[1]);
       setMentionIndex(0);
     } else {
       setMentionQuery(null);
     }
   };
 
-  const change = (value: string, cursor?: number) => {
-    setText(value); clearPending(); setError("");
-    try { sessionStorage.setItem(key, value); } catch { /* private browsing */ }
-    if (typeof cursor === "number") detectMention(value, cursor);
-    if (Date.now() - lastTyping.current > 2000) { typing(cid); lastTyping.current = Date.now(); }
+  const handleEditorChange = () => {
+    const el = editorRef.current;
+    if (!el) return;
+    const md = editorToMarkdown(el);
+    // Clean up empty leftover <br> so CSS placeholder shows cleanly
+    if (!md && el.innerHTML !== "") {
+      if (el.textContent?.replace(/\u200B/g, "") === "" && !el.querySelector("li, code")) {
+        el.innerHTML = "";
+      }
+    }
+    setHasText(Boolean(md));
+    clearPending();
+    setError("");
+    try { sessionStorage.setItem(key, md); } catch { /* private browsing */ }
+    detectMention();
+    syncFormatState();
+    if (Date.now() - lastTyping.current > 2000) {
+      typing(cid);
+      lastTyping.current = Date.now();
+    }
+  };
+
+  const focusEditorEnd = () => {
+    const el = editorRef.current;
+    if (!el) return;
+    el.focus();
+    const sel = window.getSelection();
+    if (sel && sel.rangeCount > 0 && el.contains(sel.anchorNode)) return;
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    range.collapse(false);
+    sel?.removeAllRanges();
+    sel?.addRange(range);
+  };
+
+  const toggleExecFormat = (cmd: "bold" | "italic" | "strikeThrough" | "insertUnorderedList") => {
+    focusEditorEnd();
+    document.execCommand(cmd, false);
+    syncFormatState();
+    handleEditorChange();
+  };
+
+  const toggleInlineCode = () => {
+    const el = editorRef.current;
+    if (!el) return;
+    focusEditorEnd();
+    const sel = window.getSelection();
+    if (!sel || sel.rangeCount === 0) return;
+    const range = sel.getRangeAt(0);
+    const existingCode = closestCodeElement(range.startContainer, el);
+
+    if (existingCode) {
+      if (range.collapsed) {
+        // Exit the <code> pill cleanly by placing caret right after it
+        const after = document.createTextNode(ZWS);
+        existingCode.parentNode?.insertBefore(after, existingCode.nextSibling);
+        const nextRange = document.createRange();
+        nextRange.setStart(after, 1);
+        nextRange.collapse(true);
+        sel.removeAllRanges();
+        sel.addRange(nextRange);
+        // Remove empty code tag if user toggled it off without typing
+        if (!existingCode.textContent?.replace(/\u200B/g, "")) {
+          existingCode.remove();
+        }
+      } else {
+        // Unwrap <code>
+        const textNode = document.createTextNode(existingCode.textContent || "");
+        existingCode.parentNode?.replaceChild(textNode, existingCode);
+        const nextRange = document.createRange();
+        nextRange.selectNodeContents(textNode);
+        sel.removeAllRanges();
+        sel.addRange(nextRange);
+      }
+      syncFormatState();
+      handleEditorChange();
+      return;
+    }
+
+    const codeEl = document.createElement("code");
+    codeEl.className = "rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[12px] text-rose-600 dark:bg-slate-800 dark:text-rose-300";
+
+    if (range.collapsed) {
+      const zwsNode = document.createTextNode(ZWS);
+      codeEl.appendChild(zwsNode);
+      range.insertNode(codeEl);
+      const nextRange = document.createRange();
+      nextRange.setStart(zwsNode, 1);
+      nextRange.collapse(true);
+      sel.removeAllRanges();
+      sel.addRange(nextRange);
+    } else {
+      const selectedText = range.toString();
+      range.deleteContents();
+      codeEl.textContent = selectedText;
+      range.insertNode(codeEl);
+      const after = document.createTextNode(ZWS);
+      codeEl.parentNode?.insertBefore(after, codeEl.nextSibling);
+      const nextRange = document.createRange();
+      nextRange.setStart(after, 1);
+      nextRange.collapse(true);
+      sel.removeAllRanges();
+      sel.addRange(nextRange);
+    }
+    syncFormatState();
+    handleEditorChange();
+  };
+
+  const insertPlainText = (str: string) => {
+    focusEditorEnd();
+    document.execCommand("insertText", false, str);
+    handleEditorChange();
   };
 
   const insertMention = (option: MentionOption) => {
-    if (!mentionQuery || !textareaRef.current) return;
-    const el = textareaRef.current;
-    const cursor = el.selectionStart ?? text.length;
-    const before = text.slice(0, mentionQuery.start);
-    const after = text.slice(cursor);
-    const inserted = `@${option.label} `;
-    const next = `${before}${inserted}${after}`;
+    const el = editorRef.current;
+    if (!el || mentionQuery === null) return;
+    el.focus();
+    const sel = window.getSelection();
+    if (!sel || sel.rangeCount === 0) return;
+    const range = sel.getRangeAt(0);
+    // Delete `@<mentionQuery>` before the caret
+    const charsToDelete = mentionQuery.length + 1;
+    if (range.startContainer.nodeType === Node.TEXT_NODE && range.startOffset >= charsToDelete) {
+      range.setStart(range.startContainer, range.startOffset - charsToDelete);
+      range.deleteContents();
+    }
+    document.execCommand("insertText", false, `@${option.label} `);
     setMentionQuery(null);
-    change(next);
-    requestAnimationFrame(() => {
-      if (!textareaRef.current) return;
-      const pos = before.length + inserted.length;
-      textareaRef.current.focus();
-      textareaRef.current.setSelectionRange(pos, pos);
-    });
-  };
-
-  const wrapSelection = (prefix: string, suffix = prefix, placeholder = "text") => {
-    const el = textareaRef.current;
-    if (!el) return;
-    const start = el.selectionStart ?? text.length;
-    const end = el.selectionEnd ?? text.length;
-    const selected = text.slice(start, end);
-    const inner = selected || placeholder;
-    const next = `${text.slice(0, start)}${prefix}${inner}${suffix}${text.slice(end)}`;
-    change(next);
-    requestAnimationFrame(() => {
-      if (!textareaRef.current) return;
-      textareaRef.current.focus();
-      textareaRef.current.setSelectionRange(start + prefix.length, start + prefix.length + inner.length);
-    });
+    handleEditorChange();
   };
 
   const insertEmoji = (emoji: string) => {
-    const el = textareaRef.current;
-    const start = el?.selectionStart ?? text.length;
-    const end = el?.selectionEnd ?? text.length;
-    const next = `${text.slice(0, start)}${emoji}${text.slice(end)}`;
-    change(next);
     setEmojiOpen(false);
-    requestAnimationFrame(() => {
-      if (!textareaRef.current) return;
-      const pos = start + emoji.length;
-      textareaRef.current.focus();
-      textareaRef.current.setSelectionRange(pos, pos);
-    });
+    insertPlainText(emoji);
   };
 
   const triggerAtButton = () => {
-    const el = textareaRef.current;
+    const el = editorRef.current;
     if (!el) return;
-    const start = el.selectionStart ?? text.length;
-    const needsSpace = start > 0 && !/\s/.test(text[start - 1]);
-    const inserted = needsSpace ? " @" : "@";
-    const next = `${text.slice(0, start)}${inserted}${text.slice(start)}`;
-    const pos = start + inserted.length;
-    change(next, pos);
-    requestAnimationFrame(() => {
-      if (!textareaRef.current) return;
-      textareaRef.current.focus();
-      textareaRef.current.setSelectionRange(pos, pos);
-    });
+    focusEditorEnd();
+    const before = getTextBeforeCaret(el);
+    const needsSpace = before.length > 0 && !/\s$/.test(before);
+    insertPlainText(needsSpace ? " @" : "@");
   };
 
   const uploadFiles = async (fileList: FileList | File[] | null) => {
@@ -379,12 +569,16 @@ export default function ChatComposer({
     }
   };
 
-  const handlePaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+  const handlePaste = (e: React.ClipboardEvent<HTMLDivElement>) => {
     const clipboardFiles = Array.from(e.clipboardData?.files || []);
     if (clipboardFiles.length > 0 && filesEnabled && !sending && !uploading) {
       e.preventDefault();
       void uploadFiles(clipboardFiles);
+      return;
     }
+    e.preventDefault();
+    const plain = e.clipboardData.getData("text/plain");
+    if (plain) insertPlainText(plain);
   };
 
   const handleDragEnter = (e: React.DragEvent<HTMLDivElement>) => {
@@ -412,10 +606,11 @@ export default function ChatComposer({
   };
 
   const submit = async () => {
-    if (sending || uploading !== null || recording || (!text.trim() && !attachments.length)) return;
+    const markdown = editorToMarkdown(editorRef.current);
+    if (sending || uploading !== null || recording || (!markdown && !attachments.length)) return;
     const command = failed.current || {
       clientId: crypto.randomUUID(),
-      text: text.trim(),
+      text: markdown,
       attachmentIds: attachments.map(a => a.id),
       parentId,
     };
@@ -426,14 +621,27 @@ export default function ChatComposer({
     if (!mounted.current) return;
     setSending(false);
     if (success) {
-      setText(""); setAttachments([]); clearPending();
+      if (editorRef.current) editorRef.current.innerHTML = "";
+      setHasText(false);
+      setAttachments([]);
+      setFormats({ bold: false, italic: false, strike: false, code: false, list: false });
+      clearPending();
       try { sessionStorage.removeItem(key); } catch { /* private browsing */ }
+      requestAnimationFrame(() => {
+        editorRef.current?.focus();
+      });
     } else {
-      // An uncertain HTTP response may already have committed: retry the SAME key.
       failed.current = command;
       setError("Could not confirm delivery. Send again to retry safely.");
     }
   };
+
+  const fmtBtn = (active: boolean) =>
+    `rounded-md p-1.5 transition ${
+      active
+        ? "bg-cyan-100 text-cyan-800 shadow-2xs dark:bg-cyan-900/70 dark:text-cyan-200"
+        : "text-slate-500 hover:bg-slate-200/60 hover:text-slate-800 dark:hover:bg-slate-700 dark:hover:text-slate-100"
+    }`;
 
   return (
     <div
@@ -467,17 +675,19 @@ export default function ChatComposer({
               role="option"
               aria-selected={idx === mentionIndex}
               onMouseDown={e => { e.preventDefault(); insertMention(option); }}
-              className={`flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs transition ${idx === mentionIndex
-                ? "bg-cyan-50 text-cyan-900 dark:bg-cyan-950/70 dark:text-cyan-100"
-                : "text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-700/60"
-                }`}
+              className={`flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs transition ${
+                idx === mentionIndex
+                  ? "bg-cyan-50 text-cyan-900 dark:bg-cyan-950/70 dark:text-cyan-100"
+                  : "text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-700/60"
+              }`}
             >
               <span className="flex items-center gap-2 truncate font-medium">
                 <span
-                  className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-[11px] font-bold ${option.isBroadcast
-                    ? "bg-amber-100 text-amber-700 dark:bg-amber-900/60 dark:text-amber-200"
-                    : "bg-cyan-100 text-cyan-700 dark:bg-cyan-900/60 dark:text-cyan-200"
-                    }`}
+                  className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-[11px] font-bold ${
+                    option.isBroadcast
+                      ? "bg-amber-100 text-amber-700 dark:bg-amber-900/60 dark:text-amber-200"
+                      : "bg-cyan-100 text-cyan-700 dark:bg-cyan-900/60 dark:text-cyan-200"
+                  }`}
                 >
                   @
                 </span>
@@ -541,96 +751,126 @@ export default function ChatComposer({
         </div>
       )}
 
-      <div className="rounded-2xl border border-slate-200/90 bg-slate-50/50 transition focus-within:border-cyan-500/80 focus-within:bg-white focus-within:ring-4 focus-within:ring-cyan-500/10 dark:border-slate-700 dark:bg-slate-800/50 dark:focus-within:bg-slate-900">
-        {/* Top Formatting Strip */}
-        <div className="flex items-center gap-0.5 border-b border-slate-200/60 px-2.5 py-1.5 text-slate-500 dark:border-slate-700/60">
+      <div className="w-full rounded-2xl border border-slate-200/90 bg-slate-50/50 transition focus-within:border-cyan-500/80 focus-within:bg-white focus-within:ring-4 focus-within:ring-cyan-500/10 dark:border-slate-700 dark:bg-slate-800/50 dark:focus-within:bg-slate-900">
+        {/* True Slack-Style Active Formatting Strip */}
+        <div className="flex items-center gap-0.5 border-b border-slate-200/60 px-2.5 py-1.5 dark:border-slate-700/60">
           <button
             type="button"
-            title="Bold (*text*)"
+            title="Bold (⌘B)"
             aria-label="Bold"
-            onClick={() => wrapSelection("*", "*", "bold")}
-            className="rounded-md p-1.5 hover:bg-slate-200/60 hover:text-slate-800 dark:hover:bg-slate-700 dark:hover:text-slate-100"
+            aria-pressed={formats.bold}
+            onMouseDown={e => { e.preventDefault(); toggleExecFormat("bold"); }}
+            className={fmtBtn(formats.bold)}
           >
             <Bold size={14} />
           </button>
           <button
             type="button"
-            title="Italic (_text_)"
+            title="Italic (⌘I)"
             aria-label="Italic"
-            onClick={() => wrapSelection("_", "_", "italic")}
-            className="rounded-md p-1.5 hover:bg-slate-200/60 hover:text-slate-800 dark:hover:bg-slate-700 dark:hover:text-slate-100"
+            aria-pressed={formats.italic}
+            onMouseDown={e => { e.preventDefault(); toggleExecFormat("italic"); }}
+            className={fmtBtn(formats.italic)}
           >
             <Italic size={14} />
           </button>
           <button
             type="button"
-            title="Strikethrough (~text~)"
+            title="Strikethrough (⌘⇧X)"
             aria-label="Strikethrough"
-            onClick={() => wrapSelection("~", "~", "text")}
-            className="rounded-md p-1.5 hover:bg-slate-200/60 hover:text-slate-800 dark:hover:bg-slate-700 dark:hover:text-slate-100"
+            aria-pressed={formats.strike}
+            onMouseDown={e => { e.preventDefault(); toggleExecFormat("strikeThrough"); }}
+            className={fmtBtn(formats.strike)}
           >
             <Strikethrough size={14} />
           </button>
           <button
             type="button"
-            title="Inline code (`code`)"
+            title="Inline code (⌘E)"
             aria-label="Inline code"
-            onClick={() => wrapSelection("`", "`", "code")}
-            className="rounded-md p-1.5 hover:bg-slate-200/60 hover:text-slate-800 dark:hover:bg-slate-700 dark:hover:text-slate-100"
+            aria-pressed={formats.code}
+            onMouseDown={e => { e.preventDefault(); toggleInlineCode(); }}
+            className={fmtBtn(formats.code)}
           >
             <Code size={14} />
           </button>
           <button
             type="button"
-            title="Bullet item"
+            title="Bullet list"
             aria-label="Bullet list"
-            onClick={() => wrapSelection("- ", "", "item")}
-            className="rounded-md p-1.5 hover:bg-slate-200/60 hover:text-slate-800 dark:hover:bg-slate-700 dark:hover:text-slate-100"
+            aria-pressed={formats.list}
+            onMouseDown={e => { e.preventDefault(); toggleExecFormat("insertUnorderedList"); }}
+            className={fmtBtn(formats.list)}
           >
             <List size={14} />
           </button>
         </div>
 
-        <textarea
-          ref={textareaRef}
-          aria-label={parentId ? "Write a thread reply" : "Write a message"}
-          value={text}
-          disabled={sending}
-          maxLength={10000}
-          rows={2}
-          onChange={e => change(e.target.value, e.target.selectionStart)}
-          onClick={e => detectMention(e.currentTarget.value, e.currentTarget.selectionStart)}
-          onPaste={handlePaste}
-          onKeyDown={e => {
-            if (mentionOptions.length > 0) {
-              if (e.key === "ArrowDown") {
+        {/* WYSIWYG Rich Text Input */}
+        <div className="relative">
+          {!hasText && !formats.list && !formats.code && (
+            <span className="pointer-events-none absolute left-4 top-2.5 select-none text-sm text-slate-400">
+              {dynamicPlaceholder}
+            </span>
+          )}
+          <div
+            ref={editorRef}
+            role="textbox"
+            aria-multiline="true"
+            aria-label={parentId ? "Write a thread reply" : "Write a message"}
+            contentEditable={!sending}
+            suppressContentEditableWarning
+            onInput={handleEditorChange}
+            onClick={() => { detectMention(); syncFormatState(); }}
+            onKeyUp={syncFormatState}
+            onPaste={handlePaste}
+            onKeyDown={e => {
+              if ((e.metaKey || e.ctrlKey) && !e.altKey) {
+                const k = e.key.toLowerCase();
+                if (k === "b") { e.preventDefault(); toggleExecFormat("bold"); return; }
+                if (k === "i") { e.preventDefault(); toggleExecFormat("italic"); return; }
+                if (k === "e") { e.preventDefault(); toggleInlineCode(); return; }
+                if (k === "x" && e.shiftKey) { e.preventDefault(); toggleExecFormat("strikeThrough"); return; }
+              }
+              if (mentionOptions.length > 0) {
+                if (e.key === "ArrowDown") {
+                  e.preventDefault();
+                  setMentionIndex(prev => (prev + 1) % mentionOptions.length);
+                  return;
+                }
+                if (e.key === "ArrowUp") {
+                  e.preventDefault();
+                  setMentionIndex(prev => (prev - 1 + mentionOptions.length) % mentionOptions.length);
+                  return;
+                }
+                if (e.key === "Enter" || e.key === "Tab") {
+                  e.preventDefault();
+                  insertMention(mentionOptions[mentionIndex] || mentionOptions[0]);
+                  return;
+                }
+                if (e.key === "Escape") {
+                  setMentionQuery(null);
+                  return;
+                }
+              }
+              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                if (formats.list) {
+                  // Allow Enter inside bullet list; press Enter on empty bullet to exit list
+                  const sel = window.getSelection();
+                  const li = sel?.anchorNode?.parentElement?.closest("li");
+                  if (li && !li.textContent?.trim()) {
+                    e.preventDefault();
+                    toggleExecFormat("insertUnorderedList");
+                  }
+                  return;
+                }
                 e.preventDefault();
-                setMentionIndex(prev => (prev + 1) % mentionOptions.length);
-                return;
+                void submit();
               }
-              if (e.key === "ArrowUp") {
-                e.preventDefault();
-                setMentionIndex(prev => (prev - 1 + mentionOptions.length) % mentionOptions.length);
-                return;
-              }
-              if (e.key === "Enter" || e.key === "Tab") {
-                e.preventDefault();
-                insertMention(mentionOptions[mentionIndex] || mentionOptions[0]);
-                return;
-              }
-              if (e.key === "Escape") {
-                setMentionQuery(null);
-                return;
-              }
-            }
-            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-              e.preventDefault();
-              void submit();
-            }
-          }}
-          placeholder={dynamicPlaceholder}
-          className="block w-full resize-none bg-transparent px-4 pt-2.5 text-sm leading-relaxed outline-none disabled:opacity-60"
-        />
+            }}
+            className="min-h-[54px] max-h-44 w-full overflow-y-auto whitespace-pre-wrap break-words bg-transparent px-4 py-2.5 text-sm leading-relaxed text-slate-800 outline-none dark:text-slate-100 [&_ul]:list-disc [&_ul]:pl-5"
+          />
+        </div>
 
         <div className="flex items-center justify-between px-2.5 pb-2 pt-1">
           <div className="flex min-w-0 items-center gap-1">
@@ -660,10 +900,11 @@ export default function ChatComposer({
                 aria-label="Insert emoji"
                 title="Insert emoji"
                 onClick={() => setEmojiOpen(prev => !prev)}
-                className={`rounded-lg p-1.5 transition ${emojiOpen
-                  ? "bg-cyan-50 text-cyan-700 dark:bg-cyan-950 dark:text-cyan-300"
-                  : "text-slate-500 hover:bg-slate-200/70 hover:text-cyan-700 dark:hover:bg-slate-700"
-                  }`}
+                className={`rounded-lg p-1.5 transition ${
+                  emojiOpen
+                    ? "bg-cyan-50 text-cyan-700 dark:bg-cyan-950 dark:text-cyan-300"
+                    : "text-slate-500 hover:bg-slate-200/70 hover:text-cyan-700 dark:hover:bg-slate-700"
+                }`}
               >
                 <Smile size={18} />
               </button>
@@ -696,7 +937,7 @@ export default function ChatComposer({
               type="button"
               aria-label="Mention someone"
               title="Mention a teammate (@)"
-              onClick={triggerAtButton}
+              onMouseDown={e => { e.preventDefault(); triggerAtButton(); }}
               className="rounded-lg p-1.5 text-slate-500 transition hover:bg-slate-200/70 hover:text-cyan-700 dark:hover:bg-slate-700 dark:hover:text-cyan-300"
             >
               <AtSign size={17} />
@@ -708,10 +949,11 @@ export default function ChatComposer({
               title={recording ? "Stop & attach voice note" : "Record voice note"}
               disabled={!filesEnabled || uploading !== null || sending}
               onClick={() => void toggleRecording()}
-              className={`flex items-center gap-1.5 rounded-lg p-1.5 transition disabled:opacity-30 ${recording
-                ? "bg-red-50 px-2.5 text-xs font-medium text-red-600 dark:bg-red-950/70 dark:text-red-300"
-                : "text-slate-500 hover:bg-slate-200/70 hover:text-cyan-700 dark:hover:bg-slate-700"
-                }`}
+              className={`flex items-center gap-1.5 rounded-lg p-1.5 transition disabled:opacity-30 ${
+                recording
+                  ? "bg-red-50 px-2.5 text-xs font-medium text-red-600 dark:bg-red-950/70 dark:text-red-300"
+                  : "text-slate-500 hover:bg-slate-200/70 hover:text-cyan-700 dark:hover:bg-slate-700"
+              }`}
             >
               {recording ? (
                 <>
@@ -740,7 +982,7 @@ export default function ChatComposer({
             type="button"
             aria-label="Send message"
             onClick={() => void submit()}
-            disabled={sending || uploading !== null || recording || (!text.trim() && !attachments.length)}
+            disabled={sending || uploading !== null || recording || (!hasText && !attachments.length)}
             className="flex h-9 w-9 items-center justify-center rounded-xl bg-cyan-700 text-white shadow-xs transition hover:bg-cyan-800 active:scale-95 disabled:opacity-35"
           >
             {sending ? <Loader2 size={16} className="animate-spin" /> : <Send size={16} />}

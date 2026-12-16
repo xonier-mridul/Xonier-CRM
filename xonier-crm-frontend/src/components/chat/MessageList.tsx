@@ -33,10 +33,38 @@ import { useChat } from "./ChatProvider";
 import ConfirmPopup from "@/src/components/ui/ConfirmPopup";
 import { EMOJI_GROUPS, FormattedMessageText, QUICK_EMOJIS } from "./formatMessage";
 
-function Avatar({ name }: { name: string }) {
+const AVATAR_PALETTE = [
+  "from-cyan-500/15 to-teal-500/20 text-cyan-800 dark:from-cyan-500/20 dark:to-teal-500/25 dark:text-cyan-200",
+  "from-indigo-500/15 to-blue-500/20 text-indigo-800 dark:from-indigo-500/20 dark:to-blue-500/25 dark:text-indigo-200",
+  "from-violet-500/15 to-purple-500/20 text-violet-800 dark:from-violet-500/20 dark:to-purple-500/25 dark:text-violet-200",
+  "from-emerald-500/15 to-teal-500/20 text-emerald-800 dark:from-emerald-500/20 dark:to-teal-500/25 dark:text-emerald-200",
+  "from-amber-500/15 to-orange-500/20 text-amber-800 dark:from-amber-500/20 dark:to-orange-500/25 dark:text-amber-200",
+  "from-rose-500/15 to-pink-500/20 text-rose-800 dark:from-rose-500/20 dark:to-pink-500/25 dark:text-rose-200",
+];
+
+function avatarToneFor(name: string) {
+  let hash = 0;
+  for (let i = 0; i < name.length; i++) hash = (hash * 31 + name.charCodeAt(i)) | 0;
+  return AVATAR_PALETTE[Math.abs(hash) % AVATAR_PALETTE.length];
+}
+
+function Avatar({ name, isOwn = false }: { name: string; isOwn?: boolean }) {
+  const initials =
+    name
+      .trim()
+      .split(/\s+/)
+      .slice(0, 2)
+      .map(n => n[0]?.toUpperCase() || "")
+      .join("") || "?";
   return (
-    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-cyan-100 to-blue-100 text-xs font-bold text-cyan-800 dark:from-cyan-950 dark:to-blue-950 dark:text-cyan-200">
-      {name.split(" ").slice(0, 2).map(n => n[0]).join("")}
+    <span
+      className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-xs font-bold shadow-2xs ${
+        isOwn
+          ? "bg-[#01728e] text-white dark:bg-cyan-600"
+          : `bg-gradient-to-br ${avatarToneFor(name)}`
+      }`}
+    >
+      {initials}
     </span>
   );
 }
@@ -408,36 +436,180 @@ function Message({
     }
   };
 
+  const isOwn = message.senderId === uid;
+  const timeStr = new Date(message.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+
+  const hoverActions = !message.deletedAt && !message.delivery && !editing && (
+    <div className="relative inline-flex shrink-0 items-center gap-0.5 rounded-lg border border-slate-200/90 bg-white p-0.5 shadow-xs opacity-0 transition focus-within:opacity-100 group-hover:opacity-100 dark:border-slate-700 dark:bg-slate-800">
+      <button
+        title="React"
+        aria-label="Add reaction"
+        onClick={() => { setReactions(!reactions); setMoreEmojis(false); }}
+        className="rounded-md p-1 text-slate-500 hover:bg-slate-100 hover:text-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
+      >
+        <Smile size={14} />
+      </button>
+      {onThread && (
+        <button
+          title="Reply in thread"
+          aria-label="Reply in thread"
+          onClick={() => onThread(message)}
+          className="rounded-md p-1 text-slate-500 hover:bg-slate-100 hover:text-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
+        >
+          <MessageSquare size={14} />
+        </button>
+      )}
+      <button
+        disabled={busy}
+        title={message.pinnedAt ? "Unpin message" : "Pin message"}
+        aria-label={message.pinnedAt ? "Unpin message" : "Pin message"}
+        onClick={() => void act(() => chatApi.pin(message.conversationId, message.id), true)}
+        className={`rounded-md p-1 hover:bg-slate-100 dark:hover:bg-slate-700 ${
+          message.pinnedAt ? "text-amber-600 dark:text-amber-400" : "text-slate-500 hover:text-slate-800 dark:text-slate-300"
+        }`}
+      >
+        {message.pinnedAt ? <PinOff size={14} /> : <Pin size={14} />}
+      </button>
+      {message.text && (
+        <button
+          title={copied ? "Copied!" : "Copy text"}
+          aria-label="Copy message text"
+          onClick={() => void copyText()}
+          className={`rounded-md p-1 hover:bg-slate-100 dark:hover:bg-slate-700 ${
+            copied ? "text-emerald-600 dark:text-emerald-400" : "text-slate-500 hover:text-slate-800 dark:text-slate-300"
+          }`}
+        >
+          {copied ? <Check size={14} /> : <Copy size={14} />}
+        </button>
+      )}
+      {onForward && message.text && (
+        <button
+          title="Forward message"
+          aria-label="Forward message"
+          onClick={() => onForward(message)}
+          className="rounded-md p-1 text-slate-500 hover:bg-slate-100 hover:text-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
+        >
+          <Forward size={14} />
+        </button>
+      )}
+      {isOwn && (
+        <>
+          <button
+            title="Edit message"
+            aria-label="Edit message"
+            onClick={() => { setText(message.text); setEditing(true); }}
+            className="rounded-md p-1 text-slate-500 hover:bg-slate-100 hover:text-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
+          >
+            <Pencil size={14} />
+          </button>
+          <button
+            disabled={busy}
+            title="Delete message"
+            aria-label="Delete message"
+            onClick={async () => {
+              const { isConfirmed } = await ConfirmPopup({
+                title: "Delete message?",
+                text: "This message will be permanently removed for everyone.",
+                btnTxt: "Delete",
+                variant: "danger",
+              });
+              if (isConfirmed) void act(() => chatApi.delete(message.conversationId, message.id), !!message.pinnedAt);
+            }}
+            className="rounded-md p-1 text-red-500 hover:bg-red-50 dark:hover:bg-red-950/50"
+          >
+            <Trash2 size={14} />
+          </button>
+        </>
+      )}
+      {reactions && (
+        <div className="absolute left-0 top-full z-30 mt-1 rounded-xl border border-slate-200 bg-white p-2 shadow-xl dark:border-slate-700 dark:bg-slate-800">
+          <div className="flex items-center gap-1">
+            {QUICK_EMOJIS.map(emoji => (
+              <button
+                key={emoji}
+                disabled={busy}
+                aria-label={`React ${emoji}`}
+                onClick={() => { setReactions(false); void act(() => chatApi.reaction(message.conversationId, message.id, emoji)); }}
+                className="rounded-lg p-1.5 text-base hover:bg-slate-100 dark:hover:bg-slate-700"
+              >
+                {emoji}
+              </button>
+            ))}
+            <button
+              type="button"
+              onClick={() => setMoreEmojis(prev => !prev)}
+              className="rounded-lg px-2 py-1 text-[11px] font-medium text-cyan-700 hover:bg-slate-100 dark:text-cyan-300 dark:hover:bg-slate-700"
+            >
+              {moreEmojis ? "Less" : "More"}
+            </button>
+          </div>
+          {moreEmojis && (
+            <div className="mt-2 max-h-48 w-64 space-y-2 overflow-y-auto border-t border-slate-100 pt-2 dark:border-slate-700">
+              {EMOJI_GROUPS.slice(1).map(group => (
+                <div key={group.label}>
+                  <p className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">{group.label}</p>
+                  <div className="grid grid-cols-6 gap-1">
+                    {group.emojis.map(emoji => (
+                      <button
+                        key={emoji}
+                        disabled={busy}
+                        onClick={() => { setReactions(false); setMoreEmojis(false); void act(() => chatApi.reaction(message.conversationId, message.id, emoji)); }}
+                        className="flex h-8 w-8 items-center justify-center rounded-lg text-base hover:bg-slate-100 dark:hover:bg-slate-700"
+                      >
+                        {emoji}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+
   return (
     <article
-      className={`group relative flex gap-3 px-5 transition-colors ${
+      className={`group relative flex gap-3 border-l-2 px-5 transition-colors ${
         message.pinnedAt
-          ? "bg-amber-50/40 hover:bg-amber-50/70 dark:bg-amber-950/15 dark:hover:bg-amber-950/25"
-          : "hover:bg-slate-50/90 dark:hover:bg-slate-800/50"
+          ? "border-amber-400 bg-amber-50/50 hover:bg-amber-50/80 dark:bg-amber-950/20 dark:hover:bg-amber-950/30"
+          : isOwn
+            ? "border-cyan-600/45 bg-cyan-50/25 hover:bg-cyan-50/55 dark:border-cyan-500/40 dark:bg-cyan-950/15 dark:hover:bg-cyan-950/30"
+            : "border-transparent hover:bg-slate-50 dark:hover:bg-slate-800/50"
       } ${compact ? "py-1" : "pt-3 pb-1.5"} ${message.delivery ? "opacity-65" : ""}`}
     >
+      {/* Left Avatar / Compact Timestamp Gutter */}
       {compact ? (
         <span className="flex w-9 shrink-0 items-start justify-end pt-0.5 text-[10px] text-slate-400 opacity-0 transition group-hover:opacity-100">
-          {new Date(message.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+          {timeStr}
         </span>
       ) : (
-        <Avatar name={message.senderName} />
+        <Avatar name={message.senderName} isOwn={isOwn} />
       )}
-      <div className="min-w-0 flex-1">
+
+      {/* Message Content Column (always left-aligned, readable max-w-3xl) */}
+      <div className="min-w-0 max-w-3xl flex-1">
         {message.pinnedAt && (
           <div className="mb-1 flex items-center gap-1 text-[10px] font-medium text-amber-600 dark:text-amber-400">
             <Pin size={10} />
             <span>Pinned{message.pinnedBy ? ` by ${message.pinnedBy}` : ""}</span>
           </div>
         )}
+
         {!compact && (
-          <div className="flex items-center gap-2">
+          <div className="flex min-h-[26px] flex-wrap items-center gap-2">
             <span className="text-[13.5px] font-semibold text-slate-900 dark:text-slate-100">{message.senderName}</span>
+            {isOwn && (
+              <span className="rounded-md bg-cyan-100/90 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-cyan-800 dark:bg-cyan-900/60 dark:text-cyan-200">
+                You
+              </span>
+            )}
             <time className="text-[11px] text-slate-400" dateTime={message.createdAt} title={new Date(message.createdAt).toLocaleString()}>
-              {new Date(message.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+              {timeStr}
             </time>
             {message.editedAt && !message.deletedAt && <span className="text-[10px] text-slate-400">(edited)</span>}
-            {message.senderId === uid && !message.delivery && (
+            {isOwn && !message.delivery && (
               <span
                 title={seenBy.length > 0 ? `Seen by ${seenBy.join(", ")}` : "Sent"}
                 className={`inline-flex items-center gap-0.5 text-[11px] ${
@@ -447,10 +619,12 @@ function Message({
                 {seenBy.length > 0 ? <CheckCheck size={13} /> : <Check size={12} />}
               </span>
             )}
+            <span className="ml-1">{hoverActions}</span>
           </div>
         )}
+
         {editing ? (
-          <div className="mt-2">
+          <div className="mt-2 max-w-xl rounded-xl border border-slate-200 bg-white p-2.5 shadow-xs dark:border-slate-700 dark:bg-slate-800">
             <textarea
               aria-label="Edit message"
               value={text}
@@ -471,7 +645,14 @@ function Message({
           </div>
         ) : (
           <>
-            {message.text && <FormattedMessageText text={message.text} memberNames={memberNames} />}
+            <div className={compact ? "flex flex-wrap items-start gap-x-3 gap-y-1" : ""}>
+              {message.text && (
+                <div className="min-w-0 max-w-full">
+                  <FormattedMessageText text={message.text} memberNames={memberNames} />
+                </div>
+              )}
+              {compact && hoverActions}
+            </div>
             {message.attachments.length > 0 && (
               <AttachmentGallery
                 cid={message.conversationId}
@@ -491,7 +672,7 @@ function Message({
                     className={`rounded-full border px-2 py-0.5 text-xs transition ${
                       users.includes(uid)
                         ? "border-cyan-400 bg-cyan-50 font-medium text-cyan-800 dark:bg-cyan-950 dark:text-cyan-200"
-                        : "border-slate-200 hover:border-slate-300 dark:border-slate-600"
+                        : "border-slate-200 bg-white hover:border-slate-300 dark:border-slate-600 dark:bg-slate-800"
                     }`}
                   >
                     {emoji} {users.length}
@@ -500,7 +681,10 @@ function Message({
               </div>
             )}
             {onThread && message.replyCount > 0 && (
-              <button onClick={() => onThread(message)} className="mt-1.5 text-xs font-medium text-cyan-700 hover:underline dark:text-cyan-300">
+              <button
+                onClick={() => onThread(message)}
+                className="mt-1.5 text-xs font-medium text-cyan-700 hover:underline dark:text-cyan-300"
+              >
                 {message.replyCount} {message.replyCount === 1 ? "reply" : "replies"} · Open thread
               </button>
             )}
@@ -526,145 +710,15 @@ function Message({
             )}
           </>
         )}
-        {message.delivery === "sending" && <span className="text-xs text-slate-400">Sending…</span>}
+
+        {message.delivery === "sending" && <span className="mt-0.5 block text-[11px] text-slate-400">Sending…</span>}
         {message.delivery === "failed" && (
-          <span className="text-xs text-red-500">
-            Delivery unconfirmed · retry from the composer{" "}
-            <button onClick={() => discard(message.clientId)} className="ml-2 underline">Dismiss</button>
+          <span className="mt-0.5 block text-xs text-red-500">
+            Delivery unconfirmed · retry from composer{" "}
+            <button onClick={() => discard(message.clientId)} className="ml-1 underline">Dismiss</button>
           </span>
         )}
       </div>
-
-      {/* Floating Hover Action Toolbar */}
-      {!message.deletedAt && !message.delivery && !editing && (
-        <div className="absolute right-4 -top-2 z-10 flex items-center gap-0.5 rounded-xl border border-slate-200/90 bg-white p-1 shadow-md opacity-0 transition focus-within:opacity-100 group-hover:opacity-100 dark:border-slate-600 dark:bg-slate-800">
-          <button
-            title="React"
-            aria-label="Add reaction"
-            onClick={() => { setReactions(!reactions); setMoreEmojis(false); }}
-            className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
-          >
-            <Smile size={15} />
-          </button>
-          {onThread && (
-            <button
-              title="Reply in thread"
-              aria-label="Reply in thread"
-              onClick={() => onThread(message)}
-              className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
-            >
-              <MessageSquare size={15} />
-            </button>
-          )}
-          <button
-            disabled={busy}
-            title={message.pinnedAt ? "Unpin message" : "Pin message"}
-            aria-label={message.pinnedAt ? "Unpin message" : "Pin message"}
-            onClick={() => void act(() => chatApi.pin(message.conversationId, message.id), true)}
-            className={`rounded-lg p-1.5 hover:bg-slate-100 dark:hover:bg-slate-700 ${
-              message.pinnedAt ? "text-amber-600 dark:text-amber-400" : "text-slate-500 hover:text-slate-800 dark:text-slate-300"
-            }`}
-          >
-            {message.pinnedAt ? <PinOff size={15} /> : <Pin size={15} />}
-          </button>
-          {message.text && (
-            <button
-              title={copied ? "Copied!" : "Copy text"}
-              aria-label="Copy message text"
-              onClick={() => void copyText()}
-              className={`rounded-lg p-1.5 hover:bg-slate-100 dark:hover:bg-slate-700 ${
-                copied ? "text-emerald-600 dark:text-emerald-400" : "text-slate-500 hover:text-slate-800 dark:text-slate-300"
-              }`}
-            >
-              {copied ? <Check size={15} /> : <Copy size={15} />}
-            </button>
-          )}
-          {onForward && message.text && (
-            <button
-              title="Forward message"
-              aria-label="Forward message"
-              onClick={() => onForward(message)}
-              className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
-            >
-              <Forward size={15} />
-            </button>
-          )}
-          {message.senderId === uid && (
-            <>
-              <button
-                title="Edit message"
-                aria-label="Edit message"
-                onClick={() => { setText(message.text); setEditing(true); }}
-                className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
-              >
-                <Pencil size={15} />
-              </button>
-              <button
-                disabled={busy}
-                title="Delete message"
-                aria-label="Delete message"
-                onClick={async () => {
-                  const { isConfirmed } = await ConfirmPopup({
-                    title: "Delete message?",
-                    text: "This message will be permanently removed for everyone.",
-                    btnTxt: "Delete",
-                    variant: "danger",
-                  });
-                  if (isConfirmed) void act(() => chatApi.delete(message.conversationId, message.id), !!message.pinnedAt);
-                }}
-                className="rounded-lg p-1.5 text-red-500 hover:bg-red-50 dark:hover:bg-red-950/50"
-              >
-                <Trash2 size={15} />
-              </button>
-            </>
-          )}
-          {reactions && (
-            <div className="absolute right-0 top-full z-20 mt-1 rounded-xl border border-slate-200 bg-white p-2 shadow-xl dark:border-slate-700 dark:bg-slate-800">
-              <div className="flex items-center gap-1">
-                {QUICK_EMOJIS.map(emoji => (
-                  <button
-                    key={emoji}
-                    disabled={busy}
-                    aria-label={`React ${emoji}`}
-                    onClick={() => { setReactions(false); void act(() => chatApi.reaction(message.conversationId, message.id, emoji)); }}
-                    className="rounded-lg p-1.5 text-base hover:bg-slate-100 dark:hover:bg-slate-700"
-                  >
-                    {emoji}
-                  </button>
-                ))}
-                <button
-                  type="button"
-                  onClick={() => setMoreEmojis(prev => !prev)}
-                  className="rounded-lg px-2 py-1 text-[11px] font-medium text-cyan-700 hover:bg-slate-100 dark:text-cyan-300 dark:hover:bg-slate-700"
-                >
-                  {moreEmojis ? "Less" : "More"}
-                </button>
-              </div>
-              {moreEmojis && (
-                <div className="mt-2 max-h-48 w-64 space-y-2 overflow-y-auto border-t border-slate-100 pt-2 dark:border-slate-700">
-                  {EMOJI_GROUPS.slice(1).map(group => (
-                    <div key={group.label}>
-                      <p className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">{group.label}</p>
-                      <div className="grid grid-cols-6 gap-1">
-                        {group.emojis.map(emoji => (
-                          <button
-                            key={emoji}
-                            disabled={busy}
-                            onClick={() => { setReactions(false); setMoreEmojis(false); void act(() => chatApi.reaction(message.conversationId, message.id, emoji)); }}
-                            className="flex h-8 w-8 items-center justify-center rounded-lg text-base hover:bg-slate-100 dark:hover:bg-slate-700"
-                          >
-                            {emoji}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-      )}
     </article>
   );
 }
@@ -777,7 +831,7 @@ export default function MessageList({
         ref={box}
         role="log"
         aria-label="Messages"
-        className="min-h-0 flex-1 overflow-y-auto py-4"
+        className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden bg-white py-4 dark:bg-slate-900"
         onScroll={() => {
           if (!box.current) return;
           const distFromBottom = box.current.scrollHeight - box.current.scrollTop - box.current.clientHeight;
@@ -789,6 +843,7 @@ export default function MessageList({
           }
         }}
       >
+        <div className="w-full">
         {hasMore && (
           <div className="mb-3 text-center">
             <button
@@ -865,6 +920,7 @@ export default function MessageList({
             );
           })
         )}
+        </div>
       </div>
 
       {/* Floating Jump to Latest Pill */}

@@ -1496,7 +1496,7 @@ export default function ChatWorkspace() {
       {/* Left Workspace Rail */}
       <aside
         className={`${current ? "hidden md:flex" : "flex"
-          } w-full shrink-0 flex-col border-r border-slate-200/80 bg-slate-50/60 md:w-72 lg:w-[300px] dark:border-slate-700/80 dark:bg-slate-900/95`}
+          } w-full shrink-0 flex-col border-r border-slate-200/80 bg-slate-50/70 md:w-80 lg:w-[340px] xl:w-[370px] dark:border-slate-700/80 dark:bg-slate-900/95`}
       >
         <header className="flex h-16 shrink-0 items-center justify-between px-4">
           <div className="min-w-0">
