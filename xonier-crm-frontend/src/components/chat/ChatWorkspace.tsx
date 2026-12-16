@@ -1296,6 +1296,24 @@ export default function ChatWorkspace() {
       muted: prev.muted.includes(cid) ? prev.muted.filter(id => id !== cid) : [...prev.muted, cid],
     }));
 
+  const hideDm = (cid: string) => {
+    updatePrefs(prev => ({
+      ...prev,
+      hidden: prev.hidden.includes(cid) ? prev.hidden : [...prev.hidden, cid],
+      starred: prev.starred.filter(id => id !== cid),
+    }));
+    if (selected === cid) {
+      router.replace("/communication", { scroll: false });
+    }
+  };
+
+  const unhideDm = useCallback(
+    (cid: string) => {
+      updatePrefs(prev => (prev.hidden.includes(cid) ? { ...prev, hidden: prev.hidden.filter(id => id !== cid) } : prev));
+    },
+    [updatePrefs],
+  );
+
   const toggleSound = () => {
     updatePrefs(prev => {
       const nextSound = !prev.soundEnabled;
@@ -1326,11 +1344,24 @@ export default function ChatWorkspace() {
 
   const myStatus = peerStatuses[uid] || null;
 
+  const hiddenSet = new Set(prefs.hidden);
+  const searching = query.trim().length > 0;
+
+  // Auto-restore a hidden DM if a new unread message arrives in it.
+  useEffect(() => {
+    if (!prefs.hidden.length) return;
+    const toRestore = conversations.filter(c => prefs.hidden.includes(c.id) && (c.unread || 0) > 0).map(c => c.id);
+    if (toRestore.length) {
+      updatePrefs(prev => ({ ...prev, hidden: prev.hidden.filter(id => !toRestore.includes(id)) }));
+    }
+  }, [conversations, prefs.hidden, updatePrefs]);
+
   const visible = conversations.filter(
     c =>
       conversationName(c, uid).toLowerCase().includes(query.toLowerCase()) &&
       (filter !== "unread" || !!c.unread) &&
-      (filter !== "channels" || c.kind === "channel"),
+      (filter !== "channels" || c.kind === "channel") &&
+      (searching || !hiddenSet.has(c.id)),
   );
   const totalUnread = conversations.reduce((sum, c) => sum + (c.unread || 0), 0);
 
@@ -1341,9 +1372,10 @@ export default function ChatWorkspace() {
   const channels = unstarred.filter(c => c.kind === "channel");
   const groups = unstarred.filter(c => c.kind === "group");
   const dms = unstarred.filter(c => c.kind === "dm");
-  const useGroupedSections = filter === "all" && !query.trim();
+  const useGroupedSections = filter === "all" && !searching;
 
   const select = (id: string) => {
+    if (id && hiddenSet.has(id)) unhideDm(id);
     router.replace(id ? `/communication?conversation=${encodeURIComponent(id)}` : "/communication", { scroll: false });
   };
 
@@ -1358,63 +1390,82 @@ export default function ChatWorkspace() {
     const timeLabel = formatSidebarTime(c.updatedAt);
 
     return (
-      <button
+      <div
         key={c.id}
-        onClick={() => select(c.id)}
-        className={`group relative mb-0.5 flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left transition ${active
+        className={`group relative mb-0.5 flex w-full items-center rounded-xl transition ${active
           ? "bg-cyan-700/10 text-slate-900 dark:bg-cyan-500/15 dark:text-white"
           : "hover:bg-slate-200/50 dark:hover:bg-slate-800/70"
           }`}
       >
         {active && <span className="absolute left-0 top-2 bottom-2 w-1 rounded-r-full bg-cyan-700 dark:bg-cyan-400" />}
-        <span className="relative shrink-0">
-          <span
-            className={`flex h-9 w-9 items-center justify-center rounded-xl text-xs font-bold transition ${active
-              ? "bg-cyan-700 text-white shadow-xs"
-              : isDm
-                ? `bg-gradient-to-br ${toneFor(name)}`
-                : "bg-white text-slate-600 ring-1 ring-slate-200/80 dark:bg-slate-800 dark:text-slate-300 dark:ring-slate-700"
-              }`}
-          >
-            {c.kind === "channel" ? (
-              c.visibility === "private" ? <Lock size={14} /> : <Hash size={15} />
-            ) : c.kind === "group" ? (
-              <Users size={14} />
-            ) : (
-              initialsFor(name)
+        <button
+          type="button"
+          onClick={() => select(c.id)}
+          className="flex min-w-0 flex-1 items-center gap-3 px-3 py-2 text-left"
+        >
+          <span className="relative shrink-0">
+            <span
+              className={`flex h-9 w-9 items-center justify-center rounded-xl text-xs font-bold transition ${active
+                ? "bg-cyan-700 text-white shadow-xs"
+                : isDm
+                  ? `bg-gradient-to-br ${toneFor(name)}`
+                  : "bg-white text-slate-600 ring-1 ring-slate-200/80 dark:bg-slate-800 dark:text-slate-300 dark:ring-slate-700"
+                }`}
+            >
+              {c.kind === "channel" ? (
+                c.visibility === "private" ? <Lock size={14} /> : <Hash size={15} />
+              ) : c.kind === "group" ? (
+                <Users size={14} />
+              ) : (
+                initialsFor(name)
+              )}
+            </span>
+            {isDm && (
+              <span
+                aria-hidden="true"
+                className={`absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-slate-50 dark:border-slate-900 ${peerOnline ? "bg-emerald-500" : "bg-slate-300 dark:bg-slate-600"
+                  }`}
+              />
             )}
           </span>
-          {isDm && (
-            <span
-              aria-hidden="true"
-              className={`absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-slate-50 dark:border-slate-900 ${peerOnline ? "bg-emerald-500" : "bg-slate-300 dark:bg-slate-600"
-                }`}
-            />
-          )}
-        </span>
-        <span className="min-w-0 flex-1">
-          <span className="flex items-center justify-between gap-2">
-            <span className={`flex items-center gap-1 truncate text-[13px] ${c.unread ? "font-bold text-slate-900 dark:text-white" : "font-medium text-slate-700 dark:text-slate-200"}`}>
-              <span className="truncate">{name}</span>
-              {peerStatus?.emoji && (
-                <span className="shrink-0 text-xs" title={`${peerStatus.emoji} ${peerStatus.text}`}>{peerStatus.emoji}</span>
-              )}
-              {isMuted && <BellOff size={11} className="shrink-0 text-slate-400" />}
+          <span className="min-w-0 flex-1">
+            <span className="flex items-center justify-between gap-2">
+              <span className={`flex items-center gap-1 truncate text-[13px] ${c.unread ? "font-bold text-slate-900 dark:text-white" : "font-medium text-slate-700 dark:text-slate-200"}`}>
+                <span className="truncate">{name}</span>
+                {peerStatus?.emoji && (
+                  <span className="shrink-0 text-xs" title={`${peerStatus.emoji} ${peerStatus.text}`}>{peerStatus.emoji}</span>
+                )}
+                {isMuted && <BellOff size={11} className="shrink-0 text-slate-400" />}
+              </span>
+              <span className={`flex shrink-0 items-center gap-1.5 ${isDm && !searching ? "group-hover:opacity-0" : ""}`}>
+                {timeLabel && <span className="text-[10px] text-slate-400">{timeLabel}</span>}
+                {!!c.unread && (
+                  <span className={`rounded-full px-1.5 py-0.5 text-[10px] font-semibold leading-none text-white ${isMuted ? "bg-slate-400" : "bg-cyan-700"}`}>
+                    {c.unread > 99 ? "99+" : c.unread}
+                  </span>
+                )}
+              </span>
             </span>
-            <span className="flex shrink-0 items-center gap-1.5">
-              {timeLabel && <span className="text-[10px] text-slate-400">{timeLabel}</span>}
-              {!!c.unread && (
-                <span className={`rounded-full px-1.5 py-0.5 text-[10px] font-semibold leading-none text-white ${isMuted ? "bg-slate-400" : "bg-cyan-700"}`}>
-                  {c.unread > 99 ? "99+" : c.unread}
-                </span>
-              )}
+            <span className={`mt-0.5 block truncate text-[11px] ${c.unread ? "font-medium text-slate-600 dark:text-slate-300" : "text-slate-400"}`}>
+              {c.lastMessage?.text || (c.kind === "channel" ? c.description || "Channel" : "Start a conversation")}
             </span>
           </span>
-          <span className={`mt-0.5 block truncate text-[11px] ${c.unread ? "font-medium text-slate-600 dark:text-slate-300" : "text-slate-400"}`}>
-            {c.lastMessage?.text || (c.kind === "channel" ? c.description || "Channel" : "Start a conversation")}
-          </span>
-        </span>
-      </button>
+        </button>
+        {isDm && !searching && (
+          <button
+            type="button"
+            aria-label={`Remove ${name} from sidebar`}
+            title="Remove from sidebar (chats stay saved)"
+            onClick={e => {
+              e.stopPropagation();
+              hideDm(c.id);
+            }}
+            className="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-slate-400 opacity-0 transition hover:bg-slate-200/80 hover:text-slate-700 focus:opacity-100 group-hover:opacity-100 dark:hover:bg-slate-700 dark:hover:text-slate-200"
+          >
+            <X size={14} />
+          </button>
+        )}
+      </div>
     );
   };
 

@@ -3,12 +3,14 @@
 export interface ChatPrefs {
   starred: string[];
   muted: string[];
+  hidden: string[];
   soundEnabled: boolean;
 }
 
 const DEFAULT_PREFS: ChatPrefs = {
   starred: [],
   muted: [],
+  hidden: [],
   soundEnabled: true,
 };
 
@@ -23,6 +25,7 @@ export function loadChatPrefs(uid: string): ChatPrefs {
     return {
       starred: Array.isArray(parsed.starred) ? parsed.starred : [],
       muted: Array.isArray(parsed.muted) ? parsed.muted : [],
+      hidden: Array.isArray(parsed.hidden) ? parsed.hidden : [],
       soundEnabled: typeof parsed.soundEnabled === "boolean" ? parsed.soundEnabled : true,
     };
   } catch {
