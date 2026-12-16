@@ -8,7 +8,8 @@ import { MessageSquare, Phone, PhoneOff, Video } from "lucide-react";
 import { toast } from "react-toastify";
 import type { RootState } from "@/src/store";
 import { chatApi, chatError, websocketUrl } from "@/src/services/chat.service";
-import type { Capabilities, ChatCall, ChatEvent, Conversation, JoinCall } from "@/src/types/chat";
+import type { Capabilities, ChatCall, ChatEvent, ChatMessage, Conversation, JoinCall } from "@/src/types/chat";
+import { loadChatPrefs, playNotificationChime, showDesktopNotification } from "./chatPrefs";
 
 const CallRoom = dynamic(() => import("./CallRoom"), { ssr: false });
 interface ChatContextValue {
@@ -104,9 +105,49 @@ function ChatSession({ children }: { children: React.ReactNode }) {
             setCalls(previous => [...previous.filter(c => c.id !== call.id), ...(["ringing", "live"].includes(call.status) ? [call] : [])]);
             if (["ended", "missed"].includes(call.status)) setRoom(previous => previous?.call.id === call.id ? null : previous);
           }
+          if (event.event === "conversation.read") {
+            const payload = event.data as { userId?: string; seq?: number } | undefined;
+            if (payload?.userId && typeof payload.seq === "number" && event.conversationId) {
+              const readerId = payload.userId;
+              const readSeq = payload.seq;
+              setConversations(previous =>
+                previous.map(c =>
+                  c.id === event.conversationId
+                    ? { ...c, read: { ...(c.read || {}), [readerId]: Math.max(c.read?.[readerId] || 0, readSeq) } }
+                    : c,
+                ),
+              );
+            }
+          }
           if (event.event === "conversation.removed") {
             setConversations(previous => previous.filter(c => c.id !== event.conversationId));
             setRoom(previous => previous?.call.conversationId === event.conversationId ? null : previous);
+          }
+          if (event.event === "message.created") {
+            const msg = event.data as ChatMessage | undefined;
+            if (msg && msg.senderId !== accountId) {
+              const prefs = loadChatPrefs(accountId);
+              const isMuted = event.conversationId ? prefs.muted.includes(event.conversationId) : false;
+              const isViewingSame =
+                typeof window !== "undefined" &&
+                document.visibilityState === "visible" &&
+                window.location.pathname.startsWith("/communication") &&
+                new URLSearchParams(window.location.search).get("conversation") === event.conversationId;
+              if (!isMuted && !isViewingSame) {
+                if (prefs.soundEnabled) playNotificationChime();
+                if (typeof document !== "undefined" && document.visibilityState !== "visible") {
+                  showDesktopNotification(
+                    msg.senderName || "New message",
+                    msg.text || (msg.attachments?.length ? `📎 Shared ${msg.attachments.length} file(s)` : "New message"),
+                    () => {
+                      if (event.conversationId) {
+                        window.location.href = `/communication?conversation=${encodeURIComponent(event.conversationId)}`;
+                      }
+                    },
+                  );
+                }
+              }
+            }
           }
           if (["message.created", "message.updated", "conversation.updated", "sync.required", "call.updated"].includes(event.event)) sync();
           listeners.current.forEach(fn => fn(event));

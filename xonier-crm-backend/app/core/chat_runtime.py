@@ -111,6 +111,29 @@ class ChatRuntime:
         values = await self.redis.mget(keys)
         return [u for u, value in zip(users, values) if value]
 
+    async def set_status(self, actor, emoji: str, text: str):
+        key = f"{self.prefix}:status:{actor['company']}:{actor['id']}"
+        if not emoji and not text:
+            await self.redis.delete(key)
+            return None
+        payload = {"emoji": emoji, "text": text}
+        await self.redis.set(key, json.dumps(payload), ex=86400)
+        return payload
+
+    async def statuses(self, company, users):
+        if not users:
+            return {}
+        keys = [f"{self.prefix}:status:{company}:{u}" for u in users]
+        values = await self.redis.mget(keys)
+        result = {}
+        for u, raw in zip(users, values):
+            if raw:
+                try:
+                    result[u] = json.loads(raw)
+                except ValueError:
+                    pass
+        return result
+
     async def broadcast(self, actor, conversation_id, event, data):
         await self.redis.publish(self.channel, json.dumps({"event": event, "eventId": secrets.token_hex(12),
             "company": actor["company"], "conversationId": conversation_id, "data": data}))

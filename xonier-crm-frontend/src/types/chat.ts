@@ -1,4 +1,5 @@
 export interface ChatUser { id: string; name: string }
+export interface UserStatus { emoji: string; text: string }
 export interface Conversation {
   id: string;
   kind: "dm" | "group" | "channel";
@@ -11,11 +12,18 @@ export interface Conversation {
   lastSeq: number;
   read: Record<string, number>;
   unread?: number;
+  archived?: boolean;
   updatedAt: string;
   activeCallId?: string;
   lastMessage?: { text: string; senderName: string; seq: number } | null;
 }
 export interface Attachment { id: string; name: string; size: number; contentType: string; state?: string }
+export interface SharedFile extends Attachment {
+  uploaderId?: string;
+  uploaderName?: string;
+  messageId?: string;
+  createdAt?: string;
+}
 export interface ChatMessage {
   id: string;
   conversationId: string;
@@ -32,6 +40,8 @@ export interface ChatMessage {
   createdAt: string;
   editedAt: string | null;
   deletedAt: string | null;
+  pinnedAt?: string | null;
+  pinnedBy?: string | null;
   delivery?: "sending" | "failed";
 }
 export interface ChatCall {
@@ -48,7 +58,7 @@ export interface ChatCall {
   endedAt: string | null;
 }
 export interface Capabilities {
-  ready: boolean; reason: string; files: boolean; calls: boolean;
+  ready: boolean; reason: string; files: boolean; storageMode?: "gridfs" | "s3"; calls: boolean;
   maxFileBytes: number; maxMembers: number; maxCallParticipants: number; currentUserId: string;
 }
 export interface ChatEvent {

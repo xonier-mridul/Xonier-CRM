@@ -1,6 +1,6 @@
 import axios from "axios";
 import api from "@/src/lib/axios";
-import type { Attachment, Capabilities, ChatCall, ChatMessage, ChatUser, Conversation, JoinCall } from "@/src/types/chat";
+import type { Attachment, Capabilities, ChatCall, ChatMessage, ChatUser, Conversation, JoinCall, SharedFile, UserStatus } from "@/src/types/chat";
 
 interface Envelope<T> { data: T }
 const unwrap = <T>(response: { data: Envelope<T> }): T => response.data.data;
@@ -14,6 +14,10 @@ export const chatApi = {
   discover: () => api.get<Envelope<Pick<Conversation, "id" | "name" | "description">[]>>("/chat/channels/discover").then(unwrap),
   create: (payload: { kind: Conversation["kind"]; name: string; description: string; visibility: "private" | "public"; memberIds: string[] }) =>
     api.post<Envelope<Conversation>>("/chat/conversations", payload).then(unwrap),
+  updateConversation: (cid: string, payload: { name?: string; description?: string; archived?: boolean }) =>
+    api.patch<Envelope<Conversation>>(path(cid), payload).then(unwrap),
+  setStatus: (emoji: string, text: string) =>
+    api.post<Envelope<{ status: UserStatus | null }>>("/chat/status", { emoji, text }).then(unwrap),
   joinChannel: (cid: string) => api.post<Envelope<Conversation>>(`${path(cid)}/join`).then(unwrap),
   addMembers: (cid: string, userIds: string[]) => api.post<Envelope<Conversation>>(`${path(cid)}/members`, { userIds }).then(unwrap),
   removeMember: (cid: string, uid: string) => api.delete(`${path(cid)}/members/${uid}`),
@@ -23,8 +27,12 @@ export const chatApi = {
   edit: (cid: string, mid: string, text: string, version: number) => api.patch<Envelope<ChatMessage>>(`${path(cid)}/messages/${mid}`, { text, version }).then(unwrap),
   delete: (cid: string, mid: string) => api.delete<Envelope<ChatMessage>>(`${path(cid)}/messages/${mid}`).then(unwrap),
   reaction: (cid: string, mid: string, emoji: string) => api.post<Envelope<ChatMessage>>(`${path(cid)}/messages/${mid}/reactions`, { emoji }).then(unwrap),
+  pin: (cid: string, mid: string) => api.post<Envelope<ChatMessage>>(`${path(cid)}/messages/${mid}/pin`).then(unwrap),
+  pinned: (cid: string) => api.get<Envelope<ChatMessage[]>>(`${path(cid)}/pinned`).then(unwrap),
+  files: (cid: string) => api.get<Envelope<SharedFile[]>>(`${path(cid)}/files`).then(unwrap),
   read: (cid: string, seq: number) => api.post(`${path(cid)}/read`, { seq }),
-  presence: (cid: string) => api.get<Envelope<{ onlineIds: string[] }>>(`${path(cid)}/presence`).then(unwrap),
+  bulkPresence: () => api.get<Envelope<{ onlineIds: string[]; statuses?: Record<string, UserStatus> }>>("/chat/presence").then(unwrap),
+  presence: (cid: string) => api.get<Envelope<{ onlineIds: string[]; statuses?: Record<string, UserStatus> }>>(`${path(cid)}/presence`).then(unwrap),
   ticket: () => api.post<Envelope<{ ticket: string }>>("/chat/ws-ticket").then(unwrap),
   calls: (cid: string) => api.get<Envelope<ChatCall[]>>(`${path(cid)}/calls`).then(unwrap),
   startCall: (cid: string, kind: "voice" | "video") => api.post<Envelope<ChatCall>>(`${path(cid)}/calls`, { kind }).then(unwrap),
@@ -32,18 +40,46 @@ export const chatApi = {
   endCall: (cid: string, callId: string) => api.post(`${path(cid)}/calls/${callId}/end`),
   declineCall: (cid: string, callId: string) => api.post(`${path(cid)}/calls/${callId}/decline`),
   file: (cid: string, fid: string) => api.get<Envelope<Attachment>>(`${path(cid)}/files/${fid}`).then(unwrap),
-  download: (cid: string, fid: string) => api.get<Envelope<{ url: string }>>(`${path(cid)}/files/${fid}/download`).then(unwrap),
-  upload: async (cid: string, file: File, onProgress: (progress: number) => void) => {
-    const response = await api.post<Envelope<{ file: Attachment; upload: { url: string; fields: Record<string, string> } }>>(`${path(cid)}/files`, {
-      name: file.name, size: file.size, contentType: file.type || "application/octet-stream",
-    });
-    const data = unwrap(response);
+  fileContentUrl: (cid: string, fid: string, download = false) => {
+    const base = (process.env.NEXT_PUBLIC_BASE_URL || "/api").replace(/\/$/, "");
+    return `${base}${path(cid)}/files/${encodeURIComponent(fid)}/content${download ? "?download=1" : ""}`;
+  },
+  download: async (cid: string, fid: string) => {
+    const res = await api.get<Envelope<{ url: string; relative?: boolean }>>(`${path(cid)}/files/${fid}/download`).then(unwrap);
+    if (res.relative) {
+      const base = (process.env.NEXT_PUBLIC_BASE_URL || "/api").replace(/\/$/, "");
+      return { url: `${base}${res.url}` };
+    }
+    return { url: res.url };
+  },
+  upload: async (
+    cid: string,
+    file: File,
+    onProgress: (progress: number) => void,
+    storageMode: "gridfs" | "s3" = "gridfs",
+  ) => {
+    if (storageMode === "s3") {
+      const response = await api.post<Envelope<{ file: Attachment; upload: { url: string; fields: Record<string, string> } }>>(`${path(cid)}/files`, {
+        name: file.name, size: file.size, contentType: file.type || "application/octet-stream",
+      });
+      const data = unwrap(response);
+      const form = new FormData();
+      Object.entries(data.upload.fields).forEach(([key, value]) => form.append(key, value));
+      form.append("file", file);
+      // No Trakeroo Authorization header/cookies are sent to the storage provider.
+      await axios.post(data.upload.url, form, { onUploadProgress: event => onProgress(Math.round((event.loaded / (event.total || file.size)) * 100)) });
+      return api.post<Envelope<Attachment>>(`${path(cid)}/files/${data.file.id}/complete`).then(unwrap);
+    }
     const form = new FormData();
-    Object.entries(data.upload.fields).forEach(([key, value]) => form.append(key, value));
     form.append("file", file);
-    // No Trakeroo Authorization header/cookies are sent to the storage provider.
-    await axios.post(data.upload.url, form, { onUploadProgress: event => onProgress(Math.round((event.loaded / (event.total || file.size)) * 100)) });
-    return api.post<Envelope<Attachment>>(`${path(cid)}/files/${data.file.id}/complete`).then(unwrap);
+    const response = await api.post<Envelope<Attachment>>(`${path(cid)}/files/upload`, form, {
+      headers: { "Content-Type": "multipart/form-data" },
+      onUploadProgress: event => {
+        const total = event.total || file.size || 1;
+        onProgress(Math.min(100, Math.round((event.loaded / total) * 100)));
+      },
+    });
+    return unwrap(response);
   },
 };
 

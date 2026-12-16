@@ -48,6 +48,8 @@ import {
   ChevronRight,
   Languages,
   LogOut,
+  PanelLeftClose,
+  PanelLeftOpen,
   Search,
   Settings,
   SlidersHorizontal,
@@ -57,6 +59,7 @@ import {
 import NotificationBell from "../common/NotificationBell";
 import { useTranslation } from "react-i18next";
 import LanguageSelector from "../common/LanguageSelector";
+import { useSidebar } from "./DashboardShell";
 
 
 const mockNotifications = [
@@ -109,6 +112,7 @@ const getInitials = (firstName?: string, lastName?: string) => {
 
 const NavBar = () => {
   const { t } = useTranslation();
+  const { collapsed, toggle } = useSidebar();
   const auth = useSelector((state: RootState) => state.auth);
   const dispatch = useDispatch();
   const router = useRouter();
@@ -368,14 +372,32 @@ const results = searchableData.filter((item) =>
   : auth?.user?.companyId;
 
   return (
-    <header className="h-14 z-99 fixed top-0 right-0 left-0 lg:left-[288px] bg-white/90 dark:bg-slate-900/85 backdrop-blur-md px-3.5 flex justify-between items-center gap-4 my-2 border border-slate-200/75 dark:border-slate-800/90 rounded-xl mx-3 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+    <header
+      className={`h-14 z-99 fixed top-0 right-0 left-0 transition-[left] duration-300 ${
+        collapsed ? "lg:left-0" : "lg:left-[288px]"
+      } bg-white/90 dark:bg-slate-900/85 backdrop-blur-md px-3.5 flex justify-between items-center gap-4 my-2 border border-slate-200/75 dark:border-slate-800/90 rounded-xl mx-3 shadow-[0_1px_2px_rgba(15,23,42,0.03)]`}
+    >
       
       {calOpen && (
         <div className="fixed inset-0 bg-slate-950/20 backdrop-blur-[1px] z-40" onClick={() => setCalOpen(false)} />
       )}
 
-      {/* LEFT SIDE — History Navigation & Command Search */}
+      {/* LEFT SIDE — Sidebar Toggle, History Navigation & Command Search */}
       <div className="flex items-center gap-2.5 flex-1 min-w-0 max-w-lg">
+        {/* Sidebar Collapse / Expand Toggle */}
+        <button
+          type="button"
+          onClick={toggle}
+          aria-label={collapsed ? "Show sidebar" : "Hide sidebar"}
+          title={collapsed ? "Show sidebar" : "Hide sidebar"}
+          className={`hidden lg:inline-flex h-8 w-8 items-center justify-center rounded-lg border transition-colors shrink-0 cursor-pointer ${
+            collapsed
+              ? "border-cyan-200 bg-cyan-50 text-cyan-700 hover:bg-cyan-100 dark:border-cyan-800 dark:bg-cyan-950/60 dark:text-cyan-300"
+              : "border-slate-200/80 bg-slate-50/80 text-slate-500 hover:text-slate-900 hover:bg-white dark:border-slate-800 dark:bg-slate-800/50 dark:text-slate-400 dark:hover:text-slate-100 dark:hover:bg-slate-700/80"
+          }`}
+        >
+          {collapsed ? <PanelLeftOpen size={17} strokeWidth={1.85} /> : <PanelLeftClose size={17} strokeWidth={1.85} />}
+        </button>
         {/* Segmented History Controls */}
         <div
           className="hidden sm:inline-flex items-center rounded-lg border border-slate-200/80 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-800/50 p-0.5 shrink-0"

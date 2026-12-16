@@ -100,6 +100,26 @@ class ChatService:
             return public(await self.db.chat_conversations.find_one(self.scope(dmKey=dm_key)))
         return public(doc)
 
+    async def update_conversation(self, conversation_id, command):
+        async def commit(session):
+            doc = await self.db.chat_conversations.find_one(self.scope(_id=oid(conversation_id)), session=session)
+            if not doc:
+                raise AppException(404, "Conversation not found")
+            if doc["kind"] == "dm":
+                raise AppException(400, "Direct messages cannot be renamed or archived")
+            require_owner(doc, self.uid)
+            if command.name is not None:
+                doc["name"] = command.name
+            if command.description is not None:
+                doc["description"] = command.description
+            if command.archived is not None:
+                doc["archived"] = command.archived
+            doc["updatedAt"] = now()
+            await self.db.chat_conversations.replace_one(self.scope(_id=doc["_id"]), doc, session=session)
+            await self.event("conversation.updated", doc["_id"], doc, session)
+            return public(doc)
+        return await self.transaction(commit)
+
     async def membership(self, conversation_id, add=None, remove=None, join=False):
         async def commit(session):
             doc = await self.db.chat_conversations.find_one(self.scope(_id=oid(conversation_id)), session=session)
@@ -138,13 +158,13 @@ class ChatService:
 
     async def messages(self, conversation_id, before=None, after=None, parent_id=None, search=""):
         await self.conversation(conversation_id)
-        query = self.scope(conversationId=conversation_id, parentId=parent_id)
+        query = self.scope(conversationId=conversation_id, parentId=parent_id, deletedAt=None)
         if before is not None:
             query["seq"] = {"$lt": before}
         if after is not None:
             query["seq"] = {"$gt": after}
         if search:
-            query.update(text={"$regex": re.escape(search), "$options": "i"}, deletedAt=None)
+            query.update(text={"$regex": re.escape(search), "$options": "i"})
         direction = 1 if after is not None else -1
         docs = await self.db.chat_messages.find(query).sort("seq", direction).limit(51).to_list(51)
         more = len(docs) > 50
@@ -177,12 +197,12 @@ class ChatService:
                 if not parent:
                     raise AppException(404, "Thread not found")
             attachments = []
-            for file_id in set(command.attachmentIds):
+            for file_id in dict.fromkeys(command.attachmentIds):
                 file = await self.db.chat_files.find_one(self.scope(_id=oid(file_id), conversationId=conversation_id,
                     uploaderId=self.uid, state={"$in": ["scanning", "ready"]}, messageId=None), session=session)
                 if not file:
                     raise AppException(400, "Attachment is unavailable or already attached")
-                attachments.append({"id": file_id, "name": file["name"], "size": file["size"], "contentType": file["contentType"]})
+                attachments.append({"id": file_id, "name": file["name"], "size": file["size"], "contentType": file["contentType"], "state": file["state"]})
             # The counter and message commit together: cursors cannot skip a late commit.
             updated = await self.db.chat_conversations.find_one_and_update(self.scope(_id=doc["_id"]),
                 {"$inc": {"lastSeq": 1}, "$set": {"updatedAt": now()}}, session=session, return_document=ReturnDocument.AFTER)
@@ -198,8 +218,14 @@ class ChatService:
             if command.parentId:
                 await self.db.chat_messages.update_one(self.scope(_id=oid(command.parentId)), {"$inc": {"replyCount": 1, "version": 1}}, session=session)
             else:
+                if command.text:
+                    preview_text = command.text[:140]
+                elif len(attachments) == 1:
+                    preview_text = f"📎 {attachments[0]['name']}"[:140]
+                else:
+                    preview_text = f"📎 Shared {len(attachments)} files"
                 await self.db.chat_conversations.update_one(self.scope(_id=doc["_id"]), {"$set": {"lastMessage": {
-                    "text": command.text[:140] or "Shared a file", "senderName": self.actor["name"], "seq": message["seq"]}}}, session=session)
+                    "text": preview_text, "senderName": self.actor["name"], "seq": message["seq"]}}}, session=session)
             await self.event("message.created", conversation_id, message, session)
             return public(message)
         try:
@@ -208,7 +234,7 @@ class ChatService:
             await self.conversation(conversation_id)
             return replay(await self.db.chat_messages.find_one(self.scope(conversationId=conversation_id, senderId=self.uid, clientId=client_id)))
 
-    async def change_message(self, conversation_id, message_id, text=None, version=None, emoji=None, delete=False):
+    async def change_message(self, conversation_id, message_id, text=None, version=None, emoji=None, delete=False, toggle_pin=False):
         async def commit(session):
             conversation = await self.conversation(conversation_id, session)
             message = await self.db.chat_messages.find_one(self.scope(_id=oid(message_id), conversationId=conversation_id), session=session)
@@ -223,6 +249,15 @@ class ChatService:
                     message["reactions"][emoji] = sorted(users)
                 else:
                     message["reactions"].pop(emoji, None)
+            elif toggle_pin:
+                if message.get("deletedAt"):
+                    raise AppException(409, "Message has been deleted")
+                if message.get("pinnedAt"):
+                    message["pinnedAt"] = None
+                    message["pinnedBy"] = None
+                else:
+                    message["pinnedAt"] = now()
+                    message["pinnedBy"] = self.actor["name"]
             else:
                 require_author(message, self.uid)
                 if version is not None and message["version"] != version:
@@ -233,9 +268,40 @@ class ChatService:
                     message.update(deletedAt=now(), attachments=[], reactions={})
             message["version"] += 1
             await self.db.chat_messages.replace_one(self.scope(_id=message["_id"]), message, session=session)
+            if delete and message.get("parentId"):
+                await self.db.chat_messages.update_one(
+                    self.scope(_id=oid(message["parentId"]), replyCount={"$gt": 0}),
+                    {"$inc": {"replyCount": -1, "version": 1}},
+                    session=session,
+                )
             if (conversation.get("lastMessage") or {}).get("seq") == message["seq"]:
-                await self.db.chat_conversations.update_one(self.scope(_id=conversation["_id"]), {"$set": {
-                    "lastMessage.text": "Message deleted" if delete else message["text"][:140] or "Shared a file"}}, session=session)
+                if delete:
+                    prev = await self.db.chat_messages.find_one(
+                        self.scope(conversationId=conversation_id, parentId=None, deletedAt=None, _id={"$ne": message["_id"]}),
+                        sort=[("seq", -1)],
+                        session=session,
+                    )
+                    if prev:
+                        prev_atts = prev.get("attachments") or []
+                        if prev.get("text"):
+                            prev_text = prev["text"][:140]
+                        elif len(prev_atts) == 1:
+                            prev_text = f"📎 {prev_atts[0]['name']}"[:140]
+                        elif len(prev_atts) > 1:
+                            prev_text = f"📎 Shared {len(prev_atts)} files"
+                        else:
+                            prev_text = ""
+                        new_last = {"text": prev_text, "senderName": prev["senderName"], "seq": prev["seq"]}
+                    else:
+                        new_last = None
+                    await self.db.chat_conversations.update_one(
+                        self.scope(_id=conversation["_id"]),
+                        {"$set": {"lastMessage": new_last}},
+                        session=session,
+                    )
+                else:
+                    await self.db.chat_conversations.update_one(self.scope(_id=conversation["_id"]), {"$set": {
+                        "lastMessage.text": message["text"][:140] or "Shared a file"}}, session=session)
             await self.event("message.updated", conversation_id, message, session)
             return public(message)
         return await self.transaction(commit)
@@ -245,6 +311,34 @@ class ChatService:
         seq = min(seq, doc["lastSeq"])
         await self.db.chat_conversations.update_one(self.scope(_id=doc["_id"], memberIds=self.uid), {"$max": {f"read.{self.uid}": seq}})
         return {"seq": seq}
+
+    async def list_pinned(self, conversation_id):
+        await self.conversation(conversation_id)
+        docs = await self.db.chat_messages.find(
+            self.scope(conversationId=conversation_id, deletedAt=None, pinnedAt={"$ne": None})
+        ).sort("pinnedAt", -1).limit(50).to_list(50)
+        return public(docs)
+
+    async def list_files(self, conversation_id):
+        conv = await self.conversation(conversation_id)
+        docs = await self.db.chat_files.find(
+            self.scope(conversationId=conversation_id, state="ready", messageId={"$ne": None})
+        ).sort("createdAt", -1).limit(100).to_list(100)
+        if not docs:
+            return []
+        msg_ids = [oid(d["messageId"]) for d in docs if d.get("messageId")]
+        active_msgs = await self.db.chat_messages.find(
+            self.scope(_id={"$in": msg_ids}, deletedAt=None), {"_id": 1}
+        ).to_list(len(msg_ids))
+        active_set = {str(m["_id"]) for m in active_msgs}
+        names = conv.get("memberNames") or {}
+        items = []
+        for d in docs:
+            if d.get("messageId") in active_set:
+                item = public(d)
+                item["uploaderName"] = names.get(d.get("uploaderId"), "Teammate")
+                items.append(item)
+        return items
 
 
 async def init_chat_indexes():

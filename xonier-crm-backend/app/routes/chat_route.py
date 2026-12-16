@@ -2,12 +2,12 @@ import asyncio
 import json
 from contextlib import suppress
 
-from fastapi import APIRouter, Depends, Query, Request, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Depends, File, Query, Request, UploadFile, WebSocket, WebSocketDisconnect
 
 from app.core.chat_runtime import Socket, chat_runtime
 from app.core.config import get_setting
-from app.schemas.chat_schema import (CallCreate, ConversationCreate, FileUpload, MemberAdd,
-    MessageCreate, MessageEdit, Reaction, ReadPosition)
+from app.schemas.chat_schema import (CallCreate, ConversationCreate, ConversationUpdate, FileUpload, MemberAdd,
+    MessageCreate, MessageEdit, Reaction, ReadPosition, UserStatusUpdate)
 from app.services import chat_calls, chat_storage
 from app.services.chat_auth import actor, authenticate
 from app.services.chat_policy import oid, public
@@ -27,7 +27,8 @@ def service(user=Depends(actor)):
 async def capabilities(user=Depends(actor)):
     s = get_setting()
     return successResponse(data={"ready": chat_runtime.ready, "reason": chat_runtime.error,
-        "files": chat_storage.storage_configured(), "calls": chat_calls.configured(),
+        "files": chat_storage.storage_configured(), "storageMode": chat_storage.storage_mode(),
+        "calls": chat_calls.configured(),
         "maxFileBytes": s.CHAT_MAX_FILE_BYTES, "maxMembers": s.CHAT_MAX_MEMBERS,
         "maxCallParticipants": s.CHAT_MAX_CALL_PARTICIPANTS, "currentUserId": user["id"]})
 
@@ -46,6 +47,19 @@ async def conversations(svc=Depends(service)):
 async def create(command: ConversationCreate, svc=Depends(service)):
     await chat_runtime.limit(svc.actor, "create", 20)
     return successResponse(201, data=await svc.create(command))
+
+
+@router.patch("/conversations/{cid}")
+async def update_conversation(cid: str, command: ConversationUpdate, svc=Depends(service)):
+    await chat_runtime.limit(svc.actor, "membership", 30)
+    return successResponse(data=await svc.update_conversation(cid, command))
+
+
+@router.post("/status")
+async def update_status(command: UserStatusUpdate, svc=Depends(service)):
+    await chat_runtime.limit(svc.actor, "status", 60)
+    status = await chat_runtime.set_status(svc.actor, command.emoji, command.text)
+    return successResponse(data={"status": status})
 
 
 @router.get("/channels/discover")
@@ -104,15 +118,58 @@ async def reaction(cid: str, mid: str, command: Reaction, svc=Depends(service)):
     return successResponse(data=await svc.change_message(cid, mid, emoji=command.emoji))
 
 
+@router.post("/conversations/{cid}/messages/{mid}/pin")
+async def toggle_pin(cid: str, mid: str, svc=Depends(service)):
+    await chat_runtime.limit(svc.actor, "pin", 60)
+    return successResponse(data=await svc.change_message(cid, mid, toggle_pin=True))
+
+
+@router.get("/conversations/{cid}/pinned")
+async def pinned_messages(cid: str, svc=Depends(service)):
+    return successResponse(data=await svc.list_pinned(cid))
+
+
+@router.get("/conversations/{cid}/files")
+async def list_files(cid: str, svc=Depends(service)):
+    return successResponse(data=await svc.list_files(cid))
+
+
 @router.post("/conversations/{cid}/read")
 async def read(cid: str, command: ReadPosition, svc=Depends(service)):
-    return successResponse(data=await svc.mark_read(cid, command.seq))
+    result = await svc.mark_read(cid, command.seq)
+    if result.get("seq", 0) > 0:
+        await chat_runtime.broadcast(svc.actor, cid, "conversation.read", {"userId": svc.uid, "seq": result["seq"]})
+    return successResponse(data=result)
+
+
+@router.get("/presence")
+async def bulk_presence(svc=Depends(service)):
+    docs = await svc.db.chat_conversations.find(
+        svc.scope(memberIds=svc.uid, kind="dm"), {"memberIds": 1}
+    ).limit(200).to_list(200)
+    peer_ids = sorted({m for d in docs for m in (d.get("memberIds") or []) if m != svc.uid})
+    all_ids = sorted({*peer_ids, svc.uid})
+    online_ids, statuses = await asyncio.gather(
+        chat_runtime.online(svc.actor["company"], peer_ids),
+        chat_runtime.statuses(svc.actor["company"], all_ids),
+    )
+    return successResponse(data={"onlineIds": online_ids, "statuses": statuses})
 
 
 @router.get("/conversations/{cid}/presence")
 async def presence(cid: str, svc=Depends(service)):
     conversation = await svc.conversation(cid)
-    return successResponse(data={"onlineIds": await chat_runtime.online(svc.actor["company"], conversation["memberIds"])})
+    online_ids, statuses = await asyncio.gather(
+        chat_runtime.online(svc.actor["company"], conversation["memberIds"]),
+        chat_runtime.statuses(svc.actor["company"], conversation["memberIds"]),
+    )
+    return successResponse(data={"onlineIds": online_ids, "statuses": statuses})
+
+
+@router.post("/conversations/{cid}/files/upload", status_code=201)
+async def upload_direct(cid: str, file: UploadFile = File(...), svc=Depends(service)):
+    await chat_runtime.limit(svc.actor, "upload", 30)
+    return successResponse(201, data=await chat_storage.upload_direct(svc, cid, file))
 
 
 @router.post("/conversations/{cid}/files")
@@ -125,6 +182,11 @@ async def upload(cid: str, command: FileUpload, svc=Depends(service)):
 async def complete(cid: str, fid: str, svc=Depends(service)):
     await chat_runtime.limit(svc.actor, "complete", 30)
     return successResponse(data=await chat_storage.complete_upload(svc, cid, fid))
+
+
+@router.get("/conversations/{cid}/files/{fid}/content")
+async def file_content(cid: str, fid: str, request: Request, download: bool = Query(False), svc=Depends(service)):
+    return await chat_storage.stream_content(svc, cid, fid, request, force_download=download)
 
 
 @router.get("/conversations/{cid}/files/{fid}")

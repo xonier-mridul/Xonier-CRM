@@ -37,6 +37,7 @@ import { useTranslation } from "react-i18next";
 import { LuTicket } from "react-icons/lu";
 import { ChatNavLink } from "@/src/components/chat/ChatProvider";
 import { FaWhatsapp, FaLinkedin, FaHandshake } from "react-icons/fa";
+import { useSidebar } from "./DashboardShell";
 
 
 const SubDot = () => (
@@ -49,6 +50,7 @@ const SubDot = () => (
 const SideBar = () => {
   const pathname = usePathname();
   const {t} = useTranslation()
+  const { collapsed } = useSidebar();
 
   const [openMenu, setOpenMenu] = useState<string | null>(null);
   const [activeDashboard,setActiveDashboard] = useState<boolean >(false)
@@ -256,7 +258,7 @@ const canAccessReferralModule =
 
 
   return (
-    <div className={`fixed top-0 left-0 w-72 p-6 z-100  ${activeDashboard ?'translate-x-0':'-translate-x-70 lg:translate-x-0'}   transition-all duration-300 bg-slate-50 h-screen dark:bg-gray-800 flex flex-col gap-6 border border-slate-900/15 dark:border-gray-700 `}>
+    <div className={`fixed top-0 left-0 w-72 p-6 z-100 ${activeDashboard ? "translate-x-0" : "-translate-x-full"} ${collapsed ? "lg:-translate-x-full" : "lg:translate-x-0"} transition-transform duration-300 bg-slate-50 h-screen dark:bg-gray-800 flex flex-col gap-6 border border-slate-900/15 dark:border-gray-700 `}>
       <button className={`block lg:hidden absolute z-20 left-full top-50`} onClick={handleClick} >
         <span className={`w-10 rounded-tr-xl rounded-br-xl h-10 border dark:bg-gray-800 border-slate-900/15 dark:border-gray-700  bg-slate-50 text-slate-400 hover:text-slate-500  flex justify-center items-center`}><MdKeyboardDoubleArrowRight className={`text-2xl  ${activeDashboard ?'rotate-180':''} transition-all duration-300`} /></span></button>
       <div className="h-[89vh] overflow-y-scroll flex flex-col gap-6 custom-scrollbar">

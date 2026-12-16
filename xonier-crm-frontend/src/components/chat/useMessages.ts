@@ -7,10 +7,15 @@ import type { ChatMessage } from "@/src/types/chat";
 
 function merge(current: ChatMessage[], incoming: ChatMessage[]) {
   const key = (message: ChatMessage) => `${message.senderId}:${message.clientId}`;
-  const result = new Map(current.map(message => [key(message), message]));
+  const result = new Map(current.filter(m => !m.deletedAt).map(message => [key(message), message]));
   for (const message of incoming) {
-    const existing = result.get(key(message));
-    if (!existing || existing.delivery || message.version >= existing.version) result.set(key(message), message);
+    const k = key(message);
+    if (message.deletedAt) {
+      result.delete(k);
+      continue;
+    }
+    const existing = result.get(k);
+    if (!existing || existing.delivery || message.version >= existing.version) result.set(k, message);
   }
   return [...result.values()].sort((a, b) => a.delivery ? b.delivery ? a.createdAt.localeCompare(b.createdAt) : 1 : b.delivery ? -1 : a.seq - b.seq);
 }
@@ -70,11 +75,12 @@ export function useMessages(cid: string, parentId: string | null = null, search 
         if (message.senderId === uid) confirmed.current.add(message.clientId);
         if (message.parentId === parentId && !search) setMessages(previous => merge(previous, [message]));
         else if (!parentId && message.parentId) void sync();
+        if (message.deletedAt) void refresh().catch(() => {});
       }
     });
     const timer = setInterval(() => { if (document.visibilityState === "visible") void sync(); }, 15000);
     return () => { cancelled = true; alive.current = false; clearInterval(timer); unsubscribe(); };
-  }, [cid, parentId, search, subscribe, uid]);
+  }, [cid, parentId, search, subscribe, uid, refresh]);
 
   const loadOlder = async () => {
     const oldest = messages.find(m => !m.delivery)?.seq;
@@ -107,7 +113,10 @@ export function useMessages(cid: string, parentId: string | null = null, search 
       return false;
     }
   }, [cid, uid, refresh]);
-  const update = (message: ChatMessage) => setMessages(previous => merge(previous, [message]));
+  const update = (message: ChatMessage) => {
+    setMessages(previous => merge(previous, [message]));
+    if (message.deletedAt) void refresh().catch(() => {});
+  };
   const discard = (clientId: string) => setMessages(previous => previous.filter(m => m.clientId !== clientId));
   return { messages, loading, hasMore, error, loadOlder, send, update, discard };
 }

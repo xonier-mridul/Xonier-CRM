@@ -28,7 +28,7 @@ class ConversationCreate(Command):
 class MessageCreate(Command):
     clientId: UUID
     text: str = Field(default="", max_length=10000)
-    attachmentIds: list[str] = Field(default_factory=list, max_length=5)
+    attachmentIds: list[str] = Field(default_factory=list, max_length=10)
     parentId: str | None = None
 
     @model_validator(mode="after")
@@ -52,20 +52,25 @@ class MemberAdd(Command):
 
 
 class Reaction(Command):
-    emoji: Literal["👍", "❤️", "😂", "🎉", "👀", "✅"]
+    emoji: str = Field(min_length=1, max_length=16)
 
 
 class FileUpload(Command):
     name: str = Field(min_length=1, max_length=180)
-    contentType: Literal[
-        "image/jpeg", "image/png", "image/webp", "image/gif",
-        "application/pdf", "text/plain", "text/csv", "video/mp4", "audio/mpeg",
-        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-    ]
+    contentType: str = Field(min_length=1, max_length=180)
     size: int = Field(gt=0)
 
 
 class CallCreate(Command):
     kind: Literal["voice", "video"]
+
+
+class ConversationUpdate(Command):
+    name: str | None = Field(default=None, min_length=1, max_length=80)
+    description: str | None = Field(default=None, max_length=500)
+    archived: bool | None = None
+
+
+class UserStatusUpdate(Command):
+    emoji: str = Field(default="", max_length=16)
+    text: str = Field(default="", max_length=80)
