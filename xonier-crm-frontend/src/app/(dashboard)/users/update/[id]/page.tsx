@@ -36,7 +36,9 @@ const page = (): JSX.Element => {
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [isPassLoading, setIsPassLoading] = useState<boolean>(false);
   const [loading, setLoading] = useState<boolean>(false);
-  const [statusLoading, setStatusLoading] = useState<boolean>(false);
+  const [initialForm, setInitialForm] = useState<UserUpdatePayload | null>(null);
+  const [initialStatus, setInitialStatus] = useState<string>("");
+  const [savingAll, setSavingAll] = useState<boolean>(false);
 
   const [companyData, setCompanyData] = useState<Company[]>([]);
   const [companyLoading, setCompanyLoading] = useState<boolean>(false);
@@ -160,7 +162,7 @@ const page = (): JSX.Element => {
       if (result.status === 200) {
         const resultData = result.data.data;
         setUserData(resultData);
-        setFormData({
+        const loadedForm: UserUpdatePayload = {
           firstName: resultData?.firstName ?? "",
           lastName: resultData?.lastName ?? "",
           email: resultData?.email ?? "",
@@ -172,8 +174,12 @@ const page = (): JSX.Element => {
               : (resultData?.companyId ?? ""),
           departmentId: resultData?.departmentId ?? "",
           teamId: resultData?.teams?.[0]?.id ?? "",
-        });
-        setStatusData({ status: resultData?.status ?? "" });
+        };
+        const loadedStatus = resultData?.status ?? "";
+        setFormData(loadedForm);
+        setInitialForm(loadedForm);
+        setStatusData({ status: loadedStatus });
+        setInitialStatus(loadedStatus);
       }
     } catch (error) {
       process.env.NEXT_PUBLIC_ENV === "development" && console.error(error);
@@ -262,99 +268,103 @@ const page = (): JSX.Element => {
     }));
   };
 
-  const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    setLoading(true);
-    setErr("");
-    try {
-      const result = await AuthService.update(params, formData);
-      if (result.status === 200) {
-        toast.success(
-          `${formData.firstName} ${formData.lastName} updated successfully`
-        );
-        setTimeout(() => router.push("/users"), 2000);
-      }
-    } catch (error) {
-      process.env.NEXT_PUBLIC_ENV === "development" && console.error(error);
-      if (axios.isAxiosError(error)) setErr(extractErrorMessages(error));
-      else setErr(["Something went wrong"]);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleStatus = async (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    setStatusLoading(true);
-    setStatusErr("");
-    try {
-      const { isConfirmed } = await ConfirmPopup({
-        title: "Are you sure",
-        text: `Are you sure to change ${formData.firstName} ${formData.lastName} status to ${statusData.status}?`,
-        btnTxt: "Yes, Change",
-      });
-      if (isConfirmed) {
-        const result = await AuthService.updateStatus(params, statusData);
-        if (result.status === 200) {
-          toast.success(
-            `${formData.firstName} ${formData.lastName} status updated to ${statusData.status.toUpperCase()} successfully`
-          );
-          setTimeout(() => router.push("/users"), 2000);
-        }
-      }
-    } catch (error) {
-      process.env.NEXT_PUBLIC_ENV === "development" && console.error(error);
-      if (axios.isAxiosError(error)) setStatusErr(extractErrorMessages(error));
-      else setStatusErr(["Something went wrong"]);
-    } finally {
-      setStatusLoading(false);
-    }
-  };
-
-  const handlePasswordSubmit = async (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    setPassErr("");
-    setIsPassLoading(true);
-    try {
-      if (
-        passwordData.password.trim() !== passwordData.confirmPassword.trim()
-      ) {
-        setPassErr(
-          "Password and confirm password not matching, please check and try again"
-        );
-        return;
-      }
-      const { isConfirmed } = await ConfirmPopup({
-        title: "Are you sure",
-        text: `Are you sure to update ${formData.firstName} ${formData.lastName} password`,
-        btnTxt: "Yes, Update Password",
-      });
-      if (isConfirmed) {
-        const result = await AuthService.changePasswordByAdmin(
-          params,
-          passwordData
-        );
-        if (result.status === 200) {
-          toast.success(
-            `${formData.firstName} ${formData.lastName} password updated successfully`
-          );
-          setTimeout(() => router.push("/users"), 2000);
-        }
-      }
-    } catch (error) {
-      process.env.NEXT_PUBLIC_ENV === "development" && console.error(error);
-      if (axios.isAxiosError(error)) setPassErr(extractErrorMessages(error));
-      else setPassErr(["Something went wrong"]);
-    } finally {
-      setIsPassLoading(false);
-    }
-  };
-
-  console.log("auth :", auth.user?.userRole[0].code)
-
   const isCompanyAdmin = auth.user?.userRole?.some(
     (role) => role.code === "COMPANY_ADMIN"
   );
+
+  const handleSaveAll = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    setErr("");
+    setStatusErr("");
+    setPassErr("");
+
+    const infoChanged =
+      !initialForm || JSON.stringify(formData) !== JSON.stringify(initialForm);
+    const statusChanged =
+      Boolean(auth.isAdmin || isCompanyAdmin) &&
+      Boolean(statusData.status) &&
+      statusData.status !== initialStatus;
+    const passwordEntered =
+      passwordData.password.trim().length > 0 ||
+      passwordData.confirmPassword.trim().length > 0;
+
+    if (!infoChanged && !statusChanged && !passwordEntered) {
+      toast.info("No changes to save");
+      return;
+    }
+
+    if (passwordEntered) {
+      if (!checks.every((c) => c.valid)) {
+        setPassErr("Please meet all password criteria before saving.");
+        return;
+      }
+      if (passwordData.password.trim() !== passwordData.confirmPassword.trim()) {
+        setPassErr("Password and confirm password do not match.");
+        return;
+      }
+    }
+
+    setSavingAll(true);
+    const updatedParts: string[] = [];
+
+    try {
+      if (infoChanged) {
+        try {
+          const result = await AuthService.update(params, formData);
+          if (result.status === 200) {
+            setInitialForm({ ...formData });
+            updatedParts.push("profile info");
+          }
+        } catch (error) {
+          if (axios.isAxiosError(error)) setErr(extractErrorMessages(error));
+          else setErr(["Failed to update user information"]);
+          return;
+        }
+      }
+
+      if (statusChanged) {
+        try {
+          const result = await AuthService.updateStatus(params, statusData);
+          if (result.status === 200) {
+            setInitialStatus(statusData.status);
+            updatedParts.push("status");
+          }
+        } catch (error) {
+          if (axios.isAxiosError(error)) setStatusErr(extractErrorMessages(error));
+          else setStatusErr(["Failed to update user status"]);
+          return;
+        }
+      }
+
+      if (passwordEntered) {
+        try {
+          const result = await AuthService.changePasswordByAdmin(
+            params,
+            passwordData
+          );
+          if (result.status === 200) {
+            setPasswordData({ password: "", confirmPassword: "" });
+            updatedParts.push("password");
+          }
+        } catch (error) {
+          if (axios.isAxiosError(error)) setPassErr(extractErrorMessages(error));
+          else setPassErr(["Failed to update password"]);
+          return;
+        }
+      }
+
+      if (updatedParts.length > 0) {
+        toast.success(
+          `${formData.firstName} ${formData.lastName} updated (${updatedParts.join(", ")}) successfully`
+        );
+        if (auth.isAdmin || isCompanyAdmin) {
+          setTimeout(() => router.push("/users"), 1500);
+        }
+      }
+    } finally {
+      setSavingAll(false);
+    }
+  };
 
   return (
     <div>
@@ -366,19 +376,19 @@ const page = (): JSX.Element => {
         handleUserRoleChange={handleUserRoleChange}
         handleRemoveRole={handleRemoveRole}
         roleData={roleData}
-        handleSubmit={handleSubmit}
-        loading={loading}
+        handleSubmit={handleSaveAll}
+        loading={savingAll}
         err={err}
-        handleStatus={handleStatus}
+        handleStatus={handleSaveAll}
         handleStatusChange={handleStatusChange}
         statusData={statusData}
         statusErr={statusErr}
-        statusLoading={statusLoading}
+        statusLoading={savingAll}
         passwordData={passwordData}
         handlePassChange={handlePassChange}
-        handlePasswordSubmit={handlePasswordSubmit}
+        handlePasswordSubmit={handleSaveAll}
         passErr={passErr}
-        isPassLoading={isPassLoading}
+        isPassLoading={savingAll}
         isAdmin={auth.isAdmin}
         isCompanyAdmin={isCompanyAdmin}
         companyData={companyData}
@@ -388,6 +398,8 @@ const page = (): JSX.Element => {
         checks={checks}
         departments={departments}
         teams={teams}
+        userId={String(params ?? "")}
+        profilePicture={(userData as { profilePicture?: string | null } | null)?.profilePicture}
       />
     </div>
   );

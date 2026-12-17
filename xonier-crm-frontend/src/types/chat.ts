@@ -9,6 +9,7 @@ export interface Conversation {
   ownerId: string;
   memberIds: string[];
   memberNames: Record<string, string>;
+  memberAvatars?: Record<string, string>;
   lastSeq: number;
   read: Record<string, number>;
   unread?: number;
@@ -68,6 +69,52 @@ export interface ChatEvent {
   data?: unknown;
 }
 export interface JoinCall { token: string; serverUrl: string; call: ChatCall }
+export interface ChatReminder {
+  id: string;
+  userId: string;
+  conversationId: string;
+  conversationName: string;
+  messageId: string;
+  senderName: string;
+  messagePreview: string;
+  note?: string;
+  remindAt: string;
+  status: "pending" | "triggered" | "completed" | "dismissed";
+  createdAt: string;
+  triggeredAt?: string | null;
+  completedAt?: string | null;
+}
+export interface GlobalSearchResult {
+  conversations: { id: string; kind: Conversation["kind"]; name: string; description: string; visibility: "private" | "public" }[];
+  messages: (ChatMessage & { conversationName: string; conversationKind: Conversation["kind"] })[];
+  files: (SharedFile & { conversationId: string; conversationName: string })[];
+}
+export interface SlackChannelPreview {
+  id: string;
+  name: string;
+  kind: "channel" | "group" | "dm";
+  isPrivate: boolean;
+  isArchived: boolean;
+  numMembers: number;
+  topic: string;
+  alreadyImported: boolean;
+}
+export interface SlackPreviewResult {
+  workspace: { team: string; user: string; teamId: string };
+  userStats: { totalSlackUsers: number; matchedCrmUsers: number };
+  channels: SlackChannelPreview[];
+}
+export interface SlackImportSummary {
+  importedChannels: number;
+  importedMessages: number;
+  importedReplies: number;
+  importedFiles: number;
+  skippedDuplicates: number;
+  errors: string[];
+}
 export function conversationName(c: Conversation, uid: string) {
-  return c.kind === "dm" ? c.memberNames[c.memberIds.find(id => id !== uid) || ""] || "Direct message" : c.name;
+  if (c.kind !== "dm") return c.name;
+  const other = c.memberIds.find(id => id !== uid);
+  if (!other) return `${c.memberNames[uid] || "Personal Space"} (you)`;
+  return c.memberNames[other] || "Direct message";
 }

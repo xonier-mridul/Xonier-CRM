@@ -12,13 +12,14 @@ import { FiUser, FiSearch, FiCheckCircle, FiSettings, FiSliders, FiLogOut, FiChe
 import { IoMdNotificationsOutline } from "react-icons/io";
 import { FaBuilding, } from "react-icons/fa";
 import ConfirmPopup from "../ui/ConfirmPopup";
-import { AuthService } from "@/src/services/auth.service";
+import { AuthService, resolveAvatarUrl } from "@/src/services/auth.service";
 import { toast } from "react-toastify";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { LuCalculator } from "react-icons/lu";
 import Calculator from "../common/Calculator";
-import {FiHome,FiCalendar,
-  FiUsers,FiBarChart2,
+import {
+  FiHome, FiCalendar,
+  FiUsers, FiBarChart2,
   FiTrash2,
   FiShield,
   FiLayers,
@@ -48,6 +49,7 @@ import {
   ChevronRight,
   Languages,
   LogOut,
+  MessageSquare,
   PanelLeftClose,
   PanelLeftOpen,
   Search,
@@ -60,6 +62,7 @@ import NotificationBell from "../common/NotificationBell";
 import { useTranslation } from "react-i18next";
 import LanguageSelector from "../common/LanguageSelector";
 import { useSidebar } from "./DashboardShell";
+import { useChat } from "@/src/components/chat/ChatProvider";
 
 
 const mockNotifications = [
@@ -100,7 +103,7 @@ const mockNotifications = [
 interface SearchDetail {
   link: string;
   title: string;
-  icon: React.ReactNode; 
+  icon: React.ReactNode;
   permission: string | null;
 }
 
@@ -113,6 +116,10 @@ const getInitials = (firstName?: string, lastName?: string) => {
 const NavBar = () => {
   const { t } = useTranslation();
   const { collapsed, toggle } = useSidebar();
+  const pathname = usePathname();
+  const { conversations } = useChat();
+  const chatUnread = conversations.reduce((sum, c) => sum + (c.unread || 0), 0);
+  const onTeamChat = pathname.startsWith("/communication");
   const auth = useSelector((state: RootState) => state.auth);
   const dispatch = useDispatch();
   const router = useRouter();
@@ -150,14 +157,14 @@ const NavBar = () => {
   const [notifOpen, setNotifOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
 
-  const [calOpen,setCalOpen]= useState<boolean>(false)
-  const [searchDetail,setSearchDetail]= useState< SearchDetail[]>([])
-  
+  const [calOpen, setCalOpen] = useState<boolean>(false)
+  const [searchDetail, setSearchDetail] = useState<SearchDetail[]>([])
+
   const USER_ID = auth.user?._id;
   const searchRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
-  const  calRef = useRef<HTMLDivElement>(null)
-   const [isOpen, setIsOpen] = useState(false);
+  const calRef = useRef<HTMLDivElement>(null)
+  const [isOpen, setIsOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
 
@@ -196,133 +203,133 @@ const NavBar = () => {
       document.removeEventListener("mousedown", handleClickOutside);
     };
   }, [isOpen]);
-  
+
 
 
 
   const unreadCount = mockNotifications.filter((n) => n.unread).length;
 
-const data = [
-  { link: "/dashboard", title: "Dashboard", icon: <FiHome />, permission: "dashboard:read" },
-  { link: "/calender", title: "Calendar", icon: <FiCalendar />, permission: "event:read" },
+  const data = [
+    { link: "/dashboard", title: "Dashboard", icon: <FiHome />, permission: "dashboard:read" },
+    { link: "/calender", title: "Calendar", icon: <FiCalendar />, permission: "event:read" },
 
-  { link: "/users", title: "Users", icon: <FiUsers />, permission: "user:read" },
-  { link: "/deleteduser", title: "Deleted Users", icon: <FiTrash2 />, permission: "user:readDeleted" },
+    { link: "/users", title: "Users", icon: <FiUsers />, permission: "user:read" },
+    { link: "/deleteduser", title: "Deleted Users", icon: <FiTrash2 />, permission: "user:readDeleted" },
 
-  { link: "/roles", title: "Roles", icon: <FiShield />, permission: "role:read" },
+    { link: "/roles", title: "Roles", icon: <FiShield />, permission: "role:read" },
 
-  { link: "/teams/categories", title: "Teams Categories", icon: <FiLayers />, permission: "team_cat:read" },
-  { link: "/teams", title: "Teams", icon: <FiUsers />, permission: "team:read" },
+    { link: "/teams/categories", title: "Teams Categories", icon: <FiLayers />, permission: "team_cat:read" },
+    { link: "/teams", title: "Teams", icon: <FiUsers />, permission: "team:read" },
 
-  { link: "/enquiry", title: "Enquiry", icon: <FiHelpCircle />, permission: "enquiry:read" },
+    { link: "/enquiry", title: "Enquiry", icon: <FiHelpCircle />, permission: "enquiry:read" },
 
-  { link: "/leads", title: "Leads", icon: <FiUserPlus />, permission: "lead:read" },
+    { link: "/leads", title: "Leads", icon: <FiUserPlus />, permission: "lead:read" },
 
-  { link: "/deals", title: "Deals", icon: <FiDollarSign />, permission: "deal:read" },
+    { link: "/deals", title: "Deals", icon: <FiDollarSign />, permission: "deal:read" },
 
-  { link: "/quotations", title: "Quotations", icon: <FiFileText />, permission: "quote:read" },
+    { link: "/quotations", title: "Quotations", icon: <FiFileText />, permission: "quote:read" },
 
-  { link: "/otp", title: "OTP", icon: <FiKey />, permission: "otp:read" },
+    { link: "/otp", title: "OTP", icon: <FiKey />, permission: "otp:read" },
 
-  { link: "/profile", title: "Profile", icon: <FiUser />, permission: null },
-  { link: "/reset-password", title: "Reset Password", icon: <FiRefreshCw />, permission: null },
+    { link: "/profile", title: "Profile", icon: <FiUser />, permission: null },
+    { link: "/reset-password", title: "Reset Password", icon: <FiRefreshCw />, permission: null },
 
-  { link: "/query", title: "Query", icon: <FiHelpCircle />, permission: null },
+    { link: "/query", title: "Query", icon: <FiHelpCircle />, permission: null },
 
-  { link: "/emailManagement/outbox", title: "Outbox", icon: <FiMail />, permission: "email:read" },
-  { link: "/emailManagement/templates", title: "Templates", icon: <FiFileText />, permission: "emailTemplate:read" },
+    { link: "/emailManagement/outbox", title: "Outbox", icon: <FiMail />, permission: "email:read" },
+    { link: "/emailManagement/templates", title: "Templates", icon: <FiFileText />, permission: "emailTemplate:read" },
 
-  { link: "/message", title: "Messages", icon: <FiMessageSquare />, permission: "sms:read" },
+    { link: "/message", title: "Messages", icon: <FiMessageSquare />, permission: "sms:read" },
 
-  { link: "/telephone", title: "Telephone Numbers", icon: <FiPhone />, permission: "telephone:read" },
+    { link: "/telephone", title: "Telephone Numbers", icon: <FiPhone />, permission: "telephone:read" },
 
-  { link: `/report/create/${USER_ID || "new"}`, title: "Today's Task", icon: <FiCheckSquare />, permission: "task:create" },
+    { link: `/report/create/${USER_ID || "new"}`, title: "Today's Task", icon: <FiCheckSquare />, permission: "task:create" },
 
-  { link: "/reports", title: "Task Reports", icon: <FiClipboard />, permission: "taskReport:read" },
+    { link: "/reports", title: "Task Reports", icon: <FiClipboard />, permission: "taskReport:read" },
 
-  { link: "/status", title: "Task Status", icon: <FiCheckCircle />, permission: "taskStatus:read" },
+    { link: "/status", title: "Task Status", icon: <FiCheckCircle />, permission: "taskStatus:read" },
 
-  { link: "/category", title: "Task Category", icon: <FiTag />, permission: "taskCategory:read" },
+    { link: "/category", title: "Task Category", icon: <FiTag />, permission: "taskCategory:read" },
 
-  { link: "/task", title: "Tasks", icon: <FiFolder />, permission: "task:read" },
+    { link: "/task", title: "Tasks", icon: <FiFolder />, permission: "task:read" },
 
-  { link: "/companies/create", title: "Create Companies", icon: <FaBuilding />, permission: "company:create" },
+    { link: "/companies/create", title: "Create Companies", icon: <FaBuilding />, permission: "company:create" },
 
-  { link: "/companies", title: "Companies", icon: <FaBuilding />, permission: "company:read" },
+    { link: "/companies", title: "Companies", icon: <FaBuilding />, permission: "company:read" },
 
-  { link: "/subscriptions", title: "Subscriptions", icon: <FiCreditCard />, permission: "subscription:read" },
+    { link: "/subscriptions", title: "Subscriptions", icon: <FiCreditCard />, permission: "subscription:read" },
 
-  { link: "/plans", title: "Plans", icon: <FiBookOpen />, permission: "plan:read" },
+    { link: "/plans", title: "Plans", icon: <FiBookOpen />, permission: "plan:read" },
 
-  { link: "/notes", title: "Notes", icon: <FiFileText />, permission: "note:read" },
+    { link: "/notes", title: "Notes", icon: <FiFileText />, permission: "note:read" },
 
-  { link: "/prospects/company", title: "Prospect Company", icon: <FiBriefcase />, permission: "prospect:read" },
+    { link: "/prospects/company", title: "Prospect Company", icon: <FiBriefcase />, permission: "prospect:read" },
 
-  { link: "/sales-dashboard", title: "Sales Dashboard", icon: <FiBarChart2 />, permission: "dashboard:read" },
-];
+    { link: "/sales-dashboard", title: "Sales Dashboard", icon: <FiBarChart2 />, permission: "dashboard:read" },
+  ];
 
 
 
-useEffect(()=>{
-  const handleOutSideCLick =(e:MouseEvent)=>{
+  useEffect(() => {
+    const handleOutSideCLick = (e: MouseEvent) => {
 
-    
-    if(searchRef.current && 
-      !searchRef.current.contains(e.target as Node)){
-      setSearchQuery('')
+
+      if (searchRef.current &&
+        !searchRef.current.contains(e.target as Node)) {
+        setSearchQuery('')
+
+      }
+      if (calRef.current &&
+        !calRef.current.contains(e.target as Node)) {
+        setCalOpen(false)
+      }
+      if (profileRef.current && !profileRef.current.contains(e.target as Node)) {
+        setProfileOpen(false);
+      }
 
     }
-    if(calRef.current && 
-      !calRef.current.contains(e.target as Node)){
-       setCalOpen(false)
+
+    document.addEventListener("mousedown", handleOutSideCLick)
+
+    return () => {
+      document.removeEventListener("mousedown", handleOutSideCLick)
     }
-    if (profileRef.current && !profileRef.current.contains(e.target as Node)) {
-      setProfileOpen(false);
+
+
+
+  }, [])
+
+
+  useEffect(() => {
+    if (!searchQuery.trim()) {
+      setSearchDetail([]);
+      return;
     }
+    const permissions =
 
-  }
+      auth?.user?.userRole?.[0]?.permissions?.map((p) => p.code) || [];
 
-  document.addEventListener("mousedown",handleOutSideCLick)
+    const searchableData = data.filter(
+      (item) => {
+        if (auth?.user?.userRole?.[0]?.code === 'SUPER_ADMIN') {
+          return true
+        }
+        return !item.permission || permissions.includes(item.permission)
 
-  return ()=>{
-    document.removeEventListener("mousedown",handleOutSideCLick)
-  }
+      }
+    );
+    const results = searchableData.filter((item) =>
 
-
-
-},[])
-
-
-useEffect(() => {
-  if (!searchQuery.trim()) {
-    setSearchDetail([]);
-    return;
-  }
-const permissions =
-
-  auth?.user?.userRole?.[0]?.permissions?.map((p) => p.code) || [];
-
-const searchableData = data.filter(
-  (item) =>{
-    if(auth?.user?.userRole?.[0]?.code === 'SUPER_ADMIN'){
-        return  true
-    }
-    return !item.permission || permissions.includes(item.permission)
-
-  }
-);
-const results = searchableData.filter((item) =>
-
-  item.title.toLowerCase().includes(searchQuery.toLowerCase())
-);
+      item.title.toLowerCase().includes(searchQuery.toLowerCase())
+    );
 
 
-  setSearchDetail(results);
-}, [searchQuery]);
+    setSearchDetail(results);
+  }, [searchQuery]);
 
   const handleLogout = async (): Promise<void> => {
     try {
-      const {isConfirmed} = await ConfirmPopup({
+      const { isConfirmed } = await ConfirmPopup({
         title: "Logout",
         text: "Are you want to logout",
         btnTxt: "Yes, Logout",
@@ -347,8 +354,8 @@ const results = searchableData.filter((item) =>
       router.push(`/search?q=${encodeURIComponent(searchQuery)}`);
     }
   };
- 
-  const handleSearchClick=()=>{
+
+  const handleSearchClick = () => {
     setSearchQuery('')
   }
   const getNotifIcon = (type: string) => {
@@ -366,18 +373,20 @@ const results = searchableData.filter((item) =>
     }
   };
 
-  
-   const companyId = typeof auth?.user?.companyId === 'object' 
-  ? auth?.user?.companyId?.id 
-  : auth?.user?.companyId;
+
+  const companyId = typeof auth?.user?.companyId === 'object'
+    ? auth?.user?.companyId?.id
+    : auth?.user?.companyId;
 
   return (
     <header
-      className={`h-14 z-99 fixed top-0 right-0 left-0 transition-[left] duration-300 ${
-        collapsed ? "lg:left-0" : "lg:left-[288px]"
-      } bg-white/90 dark:bg-slate-900/85 backdrop-blur-md px-3.5 flex justify-between items-center gap-4 my-2 border border-slate-200/75 dark:border-slate-800/90 rounded-xl mx-3 shadow-[0_1px_2px_rgba(15,23,42,0.03)]`}
+      className={`h-14 z-99 fixed top-0 right-0 left-0 transition-[left] duration-300 ${collapsed ? "lg:left-0" : "lg:left-[288px]"
+        } px-3.5 flex justify-between items-center gap-4 my-2 border rounded-xl mx-3 shadow-[0_1px_2px_rgba(15,23,42,0.03)] ${onTeamChat
+          ? "bg-[var(--chat-sidebar-glass)] border-[var(--chat-border)] text-[var(--chat-text)] backdrop-blur-md"
+          : "bg-white/90 dark:bg-slate-900/85 border-slate-200/75 dark:border-slate-800/90 backdrop-blur-md"
+        }`}
     >
-      
+
       {calOpen && (
         <div className="fixed inset-0 bg-slate-950/20 backdrop-blur-[1px] z-40" onClick={() => setCalOpen(false)} />
       )}
@@ -390,17 +399,23 @@ const results = searchableData.filter((item) =>
           onClick={toggle}
           aria-label={collapsed ? "Show sidebar" : "Hide sidebar"}
           title={collapsed ? "Show sidebar" : "Hide sidebar"}
-          className={`hidden lg:inline-flex h-8 w-8 items-center justify-center rounded-lg border transition-colors shrink-0 cursor-pointer ${
-            collapsed
-              ? "border-cyan-200 bg-cyan-50 text-cyan-700 hover:bg-cyan-100 dark:border-cyan-800 dark:bg-cyan-950/60 dark:text-cyan-300"
-              : "border-slate-200/80 bg-slate-50/80 text-slate-500 hover:text-slate-900 hover:bg-white dark:border-slate-800 dark:bg-slate-800/50 dark:text-slate-400 dark:hover:text-slate-100 dark:hover:bg-slate-700/80"
-          }`}
+          className={`hidden lg:inline-flex h-8 w-8 items-center justify-center rounded-lg border transition-colors shrink-0 cursor-pointer ${onTeamChat
+              ? collapsed
+                ? "border-[var(--chat-border-strong)] bg-[var(--chat-subtle-strong)] text-[var(--chat-heading)] hover:bg-[var(--chat-active)]"
+                : "border-[var(--chat-border)] bg-[var(--chat-surface)] text-[var(--chat-secondary)] hover:bg-[var(--chat-subtle)] hover:text-[var(--chat-heading)]"
+              : collapsed
+                ? "border-cyan-200 bg-cyan-50 text-cyan-700 hover:bg-cyan-100 dark:border-cyan-800 dark:bg-cyan-950/60 dark:text-cyan-300"
+                : "border-slate-200/80 bg-slate-50/80 text-slate-500 hover:text-slate-900 hover:bg-white dark:border-slate-800 dark:bg-slate-800/50 dark:text-slate-400 dark:hover:text-slate-100 dark:hover:bg-slate-700/80"
+            }`}
         >
           {collapsed ? <PanelLeftOpen size={17} strokeWidth={1.85} /> : <PanelLeftClose size={17} strokeWidth={1.85} />}
         </button>
         {/* Segmented History Controls */}
         <div
-          className="hidden sm:inline-flex items-center rounded-lg border border-slate-200/80 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-800/50 p-0.5 shrink-0"
+          className={`hidden sm:inline-flex items-center rounded-lg border p-0.5 shrink-0 ${onTeamChat
+              ? "border-[var(--chat-border)] bg-[var(--chat-surface)]"
+              : "border-slate-200/80 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-800/50"
+            }`}
           role="group"
           aria-label="Page navigation"
         >
@@ -409,17 +424,23 @@ const results = searchableData.filter((item) =>
             onClick={() => router.back()}
             aria-label="Back"
             title="Go back"
-            className="h-7 w-7 inline-flex items-center justify-center rounded-md text-slate-500 hover:text-slate-900 hover:bg-white dark:text-slate-400 dark:hover:text-slate-100 dark:hover:bg-slate-700/80 transition-colors cursor-pointer"
+            className={`h-7 w-7 inline-flex items-center justify-center rounded-md transition-colors cursor-pointer ${onTeamChat
+              ? "text-[var(--chat-secondary)] hover:text-[var(--chat-heading)] hover:bg-[var(--chat-subtle)]"
+              : "text-slate-500 hover:text-slate-900 hover:bg-white dark:text-slate-400 dark:hover:text-slate-100 dark:hover:bg-slate-700/80"
+              }`}
           >
             <ChevronLeft size={16} strokeWidth={1.85} />
           </button>
-          <span className="h-3.5 w-px bg-slate-200/90 dark:bg-slate-700/80" aria-hidden="true" />
+          <span className={`h-3.5 w-px ${onTeamChat ? "bg-[var(--chat-border)]" : "bg-slate-200/90 dark:bg-slate-700/80"}`} aria-hidden="true" />
           <button
             type="button"
             onClick={() => router.forward()}
             aria-label="Forward"
             title="Go forward"
-            className="h-7 w-7 inline-flex items-center justify-center rounded-md text-slate-500 hover:text-slate-900 hover:bg-white dark:text-slate-400 dark:hover:text-slate-100 dark:hover:bg-slate-700/80 transition-colors cursor-pointer"
+            className={`h-7 w-7 inline-flex items-center justify-center rounded-md transition-colors cursor-pointer ${onTeamChat
+              ? "text-[var(--chat-secondary)] hover:text-[var(--chat-heading)] hover:bg-[var(--chat-subtle)]"
+              : "text-slate-500 hover:text-slate-900 hover:bg-white dark:text-slate-400 dark:hover:text-slate-100 dark:hover:bg-slate-700/80"
+              }`}
           >
             <ChevronRight size={16} strokeWidth={1.85} />
           </button>
@@ -431,7 +452,10 @@ const results = searchableData.filter((item) =>
             <Search
               size={15}
               strokeWidth={1.8}
-              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 group-focus-within:text-slate-600 dark:text-slate-500 dark:group-focus-within:text-slate-300 transition-colors"
+              className={`pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 transition-colors ${onTeamChat
+                ? "text-[var(--chat-muted)] group-focus-within:text-[var(--chat-heading)]"
+                : "text-slate-400 group-focus-within:text-slate-600 dark:text-slate-500 dark:group-focus-within:text-slate-300"
+                }`}
             />
             <input
               ref={searchInputRef}
@@ -439,7 +463,10 @@ const results = searchableData.filter((item) =>
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder={t("search_menu")}
-              className="w-full h-9 pl-9 pr-14 text-[13px] bg-slate-50/90 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/70 focus:border-slate-300 dark:focus:border-slate-600 focus:bg-white dark:focus:bg-slate-900 focus:ring-2 focus:ring-slate-900/[0.04] dark:focus:ring-white/[0.06] rounded-lg outline-none transition-colors placeholder:text-slate-400 dark:placeholder:text-slate-500 text-slate-800 dark:text-slate-100"
+              className={`w-full h-9 pl-9 pr-14 text-[13px] border rounded-lg outline-none transition-colors ${onTeamChat
+                  ? "bg-[var(--chat-surface)] border-[var(--chat-border)] focus:border-[var(--chat-border-strong)] text-[var(--chat-heading)] placeholder:text-[var(--chat-muted)]"
+                  : "bg-slate-50/90 dark:bg-slate-800/60 border-slate-200/80 dark:border-slate-700/70 focus:border-slate-300 dark:focus:border-slate-600 focus:bg-white dark:focus:bg-slate-900 focus:ring-2 focus:ring-slate-900/[0.04] dark:focus:ring-white/[0.06] placeholder:text-slate-400 dark:placeholder:text-slate-500 text-slate-800 dark:text-slate-100"
+                }`}
             />
             {searchQuery ? (
               <button
@@ -451,7 +478,10 @@ const results = searchableData.filter((item) =>
                 <X size={13} strokeWidth={2} />
               </button>
             ) : (
-              <kbd className="pointer-events-none hidden sm:inline-flex items-center gap-0.5 absolute right-2.5 top-1/2 -translate-y-1/2 rounded border border-slate-200/90 dark:border-slate-700 bg-white dark:bg-slate-800 px-1.5 py-0.5 font-sans text-[10px] font-medium text-slate-400 dark:text-slate-400">
+              <kbd className={`pointer-events-none hidden sm:inline-flex items-center gap-0.5 absolute right-2.5 top-1/2 -translate-y-1/2 rounded border px-1.5 py-0.5 font-sans text-[10px] font-medium ${onTeamChat
+                  ? "border-[var(--chat-border-strong)] bg-[var(--chat-canvas)] text-[var(--chat-muted)]"
+                  : "border-slate-200/90 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-400 dark:text-slate-400"
+                }`}>
                 ⌘K
               </kbd>
             )}
@@ -488,8 +518,28 @@ const results = searchableData.filter((item) =>
 
       {/* RIGHT SIDE — Unified Utility Toolbar & Account */}
       <div className="flex items-center gap-1 shrink-0 z-50">
-        {/* Theme Toggle */}
-        <ThemeToggle />
+        {/* Quick Team Chat */}
+        {!isAdmin && (
+          <Link
+            href="/communication"
+            aria-label="Open Team Chat"
+            title={chatUnread > 0 ? `Team Chat (${chatUnread} unread)` : "Team Chat"}
+            className={`relative h-8 w-8 inline-flex items-center justify-center rounded-lg transition-colors cursor-pointer ${onTeamChat
+              ? "bg-[var(--chat-subtle-strong)] text-[var(--chat-heading)]"
+              : "text-slate-500 hover:text-slate-900 hover:bg-slate-100/90 dark:text-slate-400 dark:hover:text-slate-100 dark:hover:bg-slate-800/80"
+              }`}
+          >
+            <MessageSquare size={17} strokeWidth={1.85} />
+            {chatUnread > 0 && (
+              <span className={`absolute -right-0.5 -top-0.5 flex h-4 min-w-[16px] items-center justify-center rounded-full px-1 text-[9px] font-bold leading-none text-white ring-2 ${onTeamChat ? "bg-[var(--chat-accent)] ring-[var(--chat-sidebar)]" : "bg-cyan-700 ring-white dark:ring-slate-900"}`}>
+                {chatUnread > 99 ? "99+" : chatUnread}
+              </span>
+            )}
+          </Link>
+        )}
+
+        {/* Theme Toggle — hidden while inside Team Chat (uses its own Slack dark theme) */}
+        {!onTeamChat && <ThemeToggle />}
 
         {/* Notification Bell */}
         <NotificationBell calOpen={calOpen} />
@@ -501,11 +551,14 @@ const results = searchableData.filter((item) =>
             onClick={() => setCalOpen(!calOpen)}
             aria-label="Calculator"
             title="Calculator"
-            className={`h-8 w-8 inline-flex items-center justify-center rounded-lg transition-colors cursor-pointer ${
-              calOpen
+            className={`h-8 w-8 inline-flex items-center justify-center rounded-lg transition-colors cursor-pointer ${onTeamChat
+              ? calOpen
+                ? "bg-[var(--chat-subtle-strong)] text-[var(--chat-heading)]"
+                : "text-[var(--chat-secondary)] hover:text-[var(--chat-heading)] hover:bg-[var(--chat-subtle)]"
+              : calOpen
                 ? "bg-slate-100 text-slate-900 dark:bg-slate-800 dark:text-slate-100"
                 : "text-slate-500 hover:text-slate-900 hover:bg-slate-100/90 dark:text-slate-400 dark:hover:text-slate-100 dark:hover:bg-slate-800/80"
-            }`}
+              }`}
           >
             <CalculatorIcon size={17} strokeWidth={1.75} />
           </button>
@@ -533,11 +586,14 @@ const results = searchableData.filter((item) =>
             onClick={() => setIsOpen(!isOpen)}
             aria-label="Select Language"
             title="Language"
-            className={`h-8 w-8 inline-flex items-center justify-center rounded-lg transition-colors cursor-pointer ${
-              isOpen
+            className={`h-8 w-8 inline-flex items-center justify-center rounded-lg transition-colors cursor-pointer ${onTeamChat
+              ? isOpen
+                ? "bg-[var(--chat-subtle-strong)] text-[var(--chat-heading)]"
+                : "text-[var(--chat-secondary)] hover:text-[var(--chat-heading)] hover:bg-[var(--chat-subtle)]"
+              : isOpen
                 ? "bg-slate-100 text-slate-900 dark:bg-slate-800 dark:text-slate-100"
                 : "text-slate-500 hover:text-slate-900 hover:bg-slate-100/90 dark:text-slate-400 dark:hover:text-slate-100 dark:hover:bg-slate-800/80"
-            }`}
+              }`}
           >
             <Languages size={17} strokeWidth={1.75} />
           </button>
@@ -549,7 +605,7 @@ const results = searchableData.filter((item) =>
           />
         </div>
 
-        <span className="h-5 w-px bg-slate-200/80 dark:bg-slate-800 mx-1.5" aria-hidden="true" />
+        <span className={`h-5 w-px mx-1.5 ${onTeamChat ? "bg-[var(--chat-border)]" : "bg-slate-200/80 dark:bg-slate-800"}`} aria-hidden="true" />
 
         {/* User Profile */}
         {auth.isAuthenticated && (
@@ -562,28 +618,41 @@ const results = searchableData.filter((item) =>
             <button
               type="button"
               onClick={() => setProfileOpen((open) => !open)}
-              className={`flex items-center gap-2 cursor-pointer rounded-lg pl-1 pr-2 py-1 transition-colors focus:outline-none ${
-                profileOpen
+              className={`flex items-center gap-2 cursor-pointer rounded-lg pl-1 pr-2 py-1 transition-colors focus:outline-none ${onTeamChat
+                ? profileOpen
+                  ? "bg-[var(--chat-subtle-strong)]"
+                  : "hover:bg-[var(--chat-subtle)]"
+                : profileOpen
                   ? "bg-slate-100 dark:bg-slate-800"
                   : "hover:bg-slate-100/80 dark:hover:bg-slate-800/70"
-              }`}
+                }`}
               aria-expanded={profileOpen}
               aria-label="Open account menu"
             >
-              <span className="h-7 w-7 rounded-md bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 flex items-center justify-center text-[11px] font-semibold tracking-tight">
-                {getInitials(auth.user?.firstName, auth.user?.lastName)}
-              </span>
+              {resolveAvatarUrl((auth.user as { profilePicture?: string } | null)?.profilePicture) ? (
+                /* eslint-disable-next-line @next/next/no-img-element */
+                <img
+                  src={resolveAvatarUrl((auth.user as { profilePicture?: string } | null)?.profilePicture) || ""}
+                  alt={auth.user?.firstName || "User"}
+                  className={`h-7 w-7 rounded-md object-cover ring-1 ${onTeamChat ? "ring-[var(--chat-border-strong)]" : "ring-slate-200 dark:ring-slate-700"}`}
+                />
+              ) : (
+                <span className={`h-7 w-7 rounded-md flex items-center justify-center text-[11px] font-semibold tracking-tight ${onTeamChat ? "bg-[var(--chat-active)] text-[var(--chat-heading)]" : "bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900"}`}>
+                  {getInitials(auth.user?.firstName, auth.user?.lastName)}
+                </span>
+              )}
               <span className="hidden md:flex flex-col items-start leading-tight text-left">
-                <span className="text-[13px] font-medium text-slate-800 dark:text-slate-100 capitalize max-w-[140px] truncate">
+                <span className={`text-[13px] font-medium capitalize max-w-[140px] truncate ${onTeamChat ? "text-[var(--chat-text)]" : "text-slate-800 dark:text-slate-100"}`}>
                   {auth.user?.firstName} {auth.user?.lastName}
                 </span>
               </span>
               <ChevronDown
                 size={14}
                 strokeWidth={1.8}
-                className={`hidden md:block text-slate-400 transition-transform duration-150 ${
-                  profileOpen ? "rotate-180 text-slate-600 dark:text-slate-300" : ""
-                }`}
+                className={`hidden md:block transition-transform duration-150 ${onTeamChat
+                  ? profileOpen ? "rotate-180 text-[var(--chat-heading)]" : "text-[var(--chat-muted)]"
+                  : `text-slate-400 ${profileOpen ? "rotate-180 text-slate-600 dark:text-slate-300" : ""}`
+                  }`}
               />
             </button>
 

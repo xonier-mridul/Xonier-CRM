@@ -11,6 +11,7 @@ import { Company } from "@/src/types/company/company.types";
 import { IoCheckmarkCircle } from "react-icons/io5";
 import { FaRegCircle } from "react-icons/fa";
 import { useTranslation } from "react-i18next";
+import UserAvatarUploader from "./UserAvatarUploader";
 
 interface ExtendedUserUpdatePageProps extends UserUpdatePageProps {
   companyData: Company[];
@@ -25,6 +26,8 @@ interface ExtendedUserUpdatePageProps extends UserUpdatePageProps {
   checks: passwordCheck[];
   departments?: Array<{ id: string; name: string }>;
   teams?: Array<{ id: string; name: string; departmentId?: string }>;
+  userId?: string;
+  profilePicture?: string | null;
 }
 
 const UserUpdate = ({
@@ -57,6 +60,8 @@ const UserUpdate = ({
   checks,
   departments = [],
   teams = [],
+  userId = "",
+  profilePicture = null,
 }: ExtendedUserUpdatePageProps) => {
   const { t } = useTranslation();
   const companyDropdownRef = useRef<HTMLDivElement>(null);
@@ -111,20 +116,35 @@ const UserUpdate = ({
   };
 
   const isPasswordValid = checks.every((check) => check.valid);
-
+  const hasPasswordInput =
+    passwordData.password.trim().length > 0 ||
+    passwordData.confirmPassword.trim().length > 0;
+  const isPasswordBlocked =
+    hasPasswordInput &&
+    (!isPasswordValid ||
+      passwordData.confirmPassword.trim() !== passwordData.password.trim());
 
   return (
     <>
-      <div className="flex flex-col gap-12">
-        <div className="flex flex-col gap-5">
-          <h2 className="text-slate-900 dark:text-white font-medium text-3xl capitalize">
+      <form onSubmit={handleSubmit} className="flex flex-col gap-8">
+        <div className="flex flex-col gap-4">
+          <h2 className="text-slate-900 dark:text-white font-medium text-2xl capitalize">
             {t("update_user_information")}
           </h2>
 
           {err && <ErrorComponent error={err} />}
 
           <div className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl p-5 flex flex-col gap-4 w-full">
-            <form className="grid grid-cols-2 gap-4" onSubmit={handleSubmit}>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {!isLoading && userId && (
+                <UserAvatarUploader
+                  userId={userId}
+                  initialAvatar={profilePicture}
+                  firstName={formData.firstName}
+                  lastName={formData.lastName}
+                  variant="form-row"
+                />
+              )}
               {!isLoading ? (
                 <Input
                   label={t("first_name")}
@@ -481,38 +501,21 @@ const UserUpdate = ({
               ))}
 
               {err && (
-                <div className="flex items-end col-span-2">
+                <div className="flex items-end col-span-1 md:col-span-2">
                   <p className="text-red-500 text-sm">{err}</p>
                 </div>
               )}
-
-              <FormButton
-                className="col-span-2"
-                isLoading={loading}
-                disabled={
-                  formData.firstName === "" ||
-                  formData.lastName === "" ||
-                  formData.email === "" ||
-                  formData.phone === "" ||
-                  formData.userRole.length <= 0
-                }
-              >
-                {t("update_user_info")}
-              </FormButton>
-            </form>
+            </div>
           </div>
         </div>
 
         {(isAdmin || isCompanyAdmin) && (
-          <div className="flex flex-col gap-5">
-            <h2 className="text-slate-900 dark:text-white font-medium text-3xl capitalize">
+          <div className="flex flex-col gap-4">
+            <h2 className="text-slate-900 dark:text-white font-medium text-2xl capitalize">
               {t("update_user_status")}
             </h2>
             <div className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl p-5 flex flex-col gap-4 w-full">
-              <form
-                onSubmit={handleStatus}
-                className="grid grid-cols-1 gap-4"
-              >
+              <div className="grid grid-cols-1 gap-4">
                 {isLoading ? (
                   <div className="flex flex-col gap-1">
                     <Skeleton height={14} width={80} />
@@ -552,31 +555,20 @@ const UserUpdate = ({
                     <p className="text-red-500 text-sm">{statusErr}</p>
                   </div>
                 )}
-                <FormButton
-                  isLoading={statusLoading}
-                  disabled={statusData.status === ""}
-                >
-                  {t("update_status")}
-                </FormButton>
-              </form>
+              </div>
             </div>
           </div>
         )}
 
-        <div className="flex flex-col gap-5">
-          <h2 className="text-slate-900 dark:text-white font-medium text-3xl capitalize">
-            {t("update_user_password")}
-          </h2>
+        <div className="flex flex-col gap-4">
+          <div className="flex items-baseline gap-2">
+            <h2 className="text-slate-900 dark:text-white font-medium text-2xl capitalize">
+              {t("update_user_password")}
+            </h2>
+            <span className="text-xs text-slate-400">(Optional — leave blank to keep current password)</span>
+          </div>
           <div className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl p-5 flex flex-col gap-4 w-full">
-            {/* <span className="text-slate-600 dark:text-slate-400 text-sm">
-              <span className="text-red-500 text-lg">*</span> Password should
-              have one uppercase, one lowercase, one special character and min
-              length 8
-            </span> */}
-            <form
-              onSubmit={handlePasswordSubmit}
-              className="grid grid-cols-1 gap-4"
-            >
+            <div className="grid grid-cols-1 gap-4">
               <Input
                 name="password"
                 type="password"
@@ -593,45 +585,54 @@ const UserUpdate = ({
                 value={passwordData.confirmPassword}
                 placeholder={t("confirm_password")}
               />
-              <div className="space-y-2 ">
-                <span className="text-sm font-medium text-gray-700 dark:text-gray-200 capitalize">{t("password_criteria")}</span>
-                <div className="grid grid-cols-3">
-                  {checks.map((check, index) => (
-                    <div
-                      key={index}
-                      className={`flex items-center gap-2 text-sm ${check.valid ? "text-green-600" : "text-gray-400"
-                        }`}
-                    >
-                      {check.valid ? (
-                        <IoCheckmarkCircle className="text-lg" />
-                      ) : (
-                        <FaRegCircle className="text-sm" />
-                      )}
-
-                      <span>{check.label}</span>
-                    </div>
-                  ))}
+              {hasPasswordInput && (
+                <div className="space-y-2">
+                  <span className="text-sm font-medium text-gray-700 dark:text-gray-200 capitalize">{t("password_criteria")}</span>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
+                    {checks.map((check, index) => (
+                      <div
+                        key={index}
+                        className={`flex items-center gap-2 text-sm ${check.valid ? "text-green-600" : "text-gray-400"}`}
+                      >
+                        {check.valid ? (
+                          <IoCheckmarkCircle className="text-lg shrink-0" />
+                        ) : (
+                          <FaRegCircle className="text-sm shrink-0" />
+                        )}
+                        <span>{check.label}</span>
+                      </div>
+                    ))}
+                  </div>
                 </div>
-              </div>
+              )}
               {passErr && (
                 <div className="flex w-full items-center justify-end">
                   <p className="text-red-500 text-sm">{passErr}</p>
                 </div>
               )}
-              <FormButton
-                disabled={
-                  !isPasswordValid ||
-                  passwordData.confirmPassword.trim() !==
-                  passwordData.password.trim()
-                }
-                isLoading={isPassLoading}
-              >
-                {t("update_password")}
-              </FormButton>
-            </form>
+            </div>
           </div>
         </div>
-      </div>
+
+        {/* Single unified Save Changes button at the bottom */}
+        <div className="flex justify-end pt-2">
+          <FormButton
+            className="w-full sm:w-auto sm:min-w-[220px]"
+            isLoading={loading}
+            disabled={
+              isLoading ||
+              formData.firstName === "" ||
+              formData.lastName === "" ||
+              formData.email === "" ||
+              formData.phone === "" ||
+              formData.userRole.length <= 0 ||
+              isPasswordBlocked
+            }
+          >
+            Save Changes
+          </FormButton>
+        </div>
+      </form>
     </>
   );
 };

@@ -1,6 +1,6 @@
 import axios from "axios";
 import api from "@/src/lib/axios";
-import type { Attachment, Capabilities, ChatCall, ChatMessage, ChatUser, Conversation, JoinCall, SharedFile, UserStatus } from "@/src/types/chat";
+import type { Attachment, Capabilities, ChatCall, ChatMessage, ChatReminder, ChatUser, Conversation, GlobalSearchResult, JoinCall, SharedFile, SlackImportSummary, SlackPreviewResult, UserStatus } from "@/src/types/chat";
 
 interface Envelope<T> { data: T }
 const unwrap = <T>(response: { data: Envelope<T> }): T => response.data.data;
@@ -18,6 +18,20 @@ export const chatApi = {
     api.patch<Envelope<Conversation>>(path(cid), payload).then(unwrap),
   setStatus: (emoji: string, text: string) =>
     api.post<Envelope<{ status: UserStatus | null }>>("/chat/status", { emoji, text }).then(unwrap),
+  reminders: (includeCompleted = false) =>
+    api.get<Envelope<ChatReminder[]>>("/chat/reminders", { params: { includeCompleted } }).then(unwrap),
+  createReminder: (payload: { conversationId: string; messageId: string; remindAt: string; note?: string }) =>
+    api.post<Envelope<ChatReminder>>("/chat/reminders", payload).then(unwrap),
+  updateReminder: (rid: string, payload: { status?: ChatReminder["status"]; remindAt?: string; note?: string }) =>
+    api.patch<Envelope<ChatReminder>>(`/chat/reminders/${encodeURIComponent(rid)}`, payload).then(unwrap),
+  deleteReminder: (rid: string) =>
+    api.delete(`/chat/reminders/${encodeURIComponent(rid)}`),
+  globalSearch: (q: string, scope: "all" | "messages" | "files" | "conversations" = "all") =>
+    api.get<Envelope<GlobalSearchResult>>("/chat/search", { params: { q, scope } }).then(unwrap),
+  slackPreview: (token: string) =>
+    api.post<Envelope<SlackPreviewResult>>("/chat/slack/preview", { token }).then(unwrap),
+  slackImport: (payload: { token: string; channelIds: string[]; includeFiles?: boolean; maxMessagesPerChannel?: number }) =>
+    api.post<Envelope<SlackImportSummary>>("/chat/slack/import", payload, { timeout: 180000 }).then(unwrap),
   joinChannel: (cid: string) => api.post<Envelope<Conversation>>(`${path(cid)}/join`).then(unwrap),
   addMembers: (cid: string, userIds: string[]) => api.post<Envelope<Conversation>>(`${path(cid)}/members`, { userIds }).then(unwrap),
   removeMember: (cid: string, uid: string) => api.delete(`${path(cid)}/members/${uid}`),

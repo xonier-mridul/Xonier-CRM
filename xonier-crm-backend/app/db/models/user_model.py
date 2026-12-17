@@ -31,6 +31,8 @@ class UserModel(BaseDocument):
     status: USER_STATUS = Field(default=USER_STATUS.ACTIVE)
     userRole: List[Link["UserRoleModel"]] = Field(default_factory=list)
     department: Optional[PydanticObjectId] = None
+    profilePicture: Optional[str] = None
+    avatarGridfsId: Optional[str] = None
 
     isActive: bool = False
     lastLogin: Optional[datetime] = None

@@ -22,7 +22,23 @@ import { forgotPasswordPayload } from "../app/(auth)/forgot-password/page";
 import { forgotCompanyIdPayload } from "../app/(auth)/forgot-companyId/page";
 
 
+export function resolveAvatarUrl(path?: string | null): string | null {
+  if (!path) return null;
+  if (path.startsWith("http://") || path.startsWith("https://") || path.startsWith("data:")) return path;
+  const base = (process.env.NEXT_PUBLIC_BASE_URL || "/api").replace(/\/$/, "");
+  return `${base}${path.startsWith("/") ? path : `/${path}`}`;
+}
+
 export const AuthService = {
+  uploadAvatar: (userId: string, file: File) => {
+    const form = new FormData();
+    form.append("file", file);
+    return api.post(`/auth/avatar/${encodeURIComponent(userId)}`, form, {
+      headers: { "Content-Type": "multipart/form-data" },
+    });
+  },
+  deleteAvatar: (userId: string) =>
+    api.delete(`/auth/avatar/${encodeURIComponent(userId)}`),
   getAll: (data: GetAllUsers) => {
     const params = new URLSearchParams();
 

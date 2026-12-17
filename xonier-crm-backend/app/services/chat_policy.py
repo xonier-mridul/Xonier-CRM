@@ -54,6 +54,6 @@ def validate_members(kind, members, user_id, maximum):
     members = sorted(set([user_id, *members]))
     if len(members) > maximum:
         raise AppException(400, f"A conversation can have at most {maximum} members")
-    if kind == "dm" and len(members) != 2:
-        raise AppException(400, "Select exactly one other person for a direct message")
+    if kind == "dm" and len(members) not in (1, 2):
+        raise AppException(400, "Select yourself or one other person for a direct message")
     return members

@@ -621,3 +621,71 @@ html {
     animation-duration: 1ms;
   }
 }
+
+
+/* ============================================================
+   Team Chat Dedicated Theme (Claude Warm Dark & Premium Alabaster Light)
+   ============================================================ */
+[data-chat-theme="dark"] {
+  --chat-frame: #141413;
+  --chat-sidebar: #1F1E1D;
+  --chat-sidebar-glass: rgba(31, 30, 29, 0.95);
+  --chat-canvas: #262624;
+  --chat-surface: #30302E;
+  --chat-hover: #30302E;
+  --chat-active: #3B3A37;
+  --chat-border: rgba(255, 255, 255, 0.08);
+  --chat-border-soft: rgba(255, 255, 255, 0.06);
+  --chat-border-strong: #3D3C39;
+  --chat-subtle: rgba(255, 255, 255, 0.06);
+  --chat-subtle-strong: rgba(255, 255, 255, 0.12);
+  --chat-text: #ECEBE6;
+  --chat-heading: #FAF9F5;
+  --chat-secondary: #B4B2A9;
+  --chat-muted: #8E8C84;
+  --chat-disabled: #6B6A64;
+  --chat-accent: #D97757;
+  --chat-accent-hover: #C66647;
+  --chat-link: #E08B6C;
+  --chat-code: #E08B6C;
+  --chat-pinned-bg: rgba(217, 119, 87, 0.09);
+  --chat-pinned-hover: rgba(217, 119, 87, 0.14);
+  --chat-pinned-text: #F2B84B;
+}
+
+[data-chat-theme="light"] {
+  --chat-frame: #E8E3D9;
+  --chat-sidebar: #EFECE5;
+  --chat-sidebar-glass: rgba(239, 236, 229, 0.96);
+  --chat-canvas: #FAF8F4;
+  --chat-surface: #FFFFFF;
+  --chat-hover: #F2EEE5;
+  --chat-active: #E3DDD0;
+  --chat-border: rgba(28, 25, 23, 0.09);
+  --chat-border-soft: rgba(28, 25, 23, 0.06);
+  --chat-border-strong: #DCD5C7;
+  --chat-subtle: rgba(28, 25, 23, 0.05);
+  --chat-subtle-strong: rgba(28, 25, 23, 0.1);
+  --chat-text: #272522;
+  --chat-heading: #141413;
+  --chat-secondary: #5C5952;
+  --chat-muted: #827D73;
+  --chat-disabled: #A8A297;
+  --chat-accent: #D97757;
+  --chat-accent-hover: #C46142;
+  --chat-link: #BD5632;
+  --chat-code: #B84A27;
+  --chat-pinned-bg: rgba(217, 119, 87, 0.1);
+  --chat-pinned-hover: rgba(217, 119, 87, 0.15);
+  --chat-pinned-text: #A85B16;
+}
+
+/* Smooth 0.5s theme crossfade applied only while toggling Team Chat theme */
+.chat-theme-animating,
+.chat-theme-animating *,
+.chat-theme-animating *::before,
+.chat-theme-animating *::after {
+  transition-property: background-color, color, border-color, fill, stroke, box-shadow !important;
+  transition-duration: 500ms !important;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1) !important;
+}

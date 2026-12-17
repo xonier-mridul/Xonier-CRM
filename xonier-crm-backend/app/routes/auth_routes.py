@@ -1,4 +1,9 @@
-from fastapi import APIRouter, Depends, Response, Request, Query
+from fastapi import APIRouter, Depends, File, Response, Request, Query, UploadFile
+from fastapi.responses import StreamingResponse
+import importlib
+import time
+from bson import ObjectId
+from motor.motor_asyncio import AsyncIOMotorGridFSBucket
 
 
 from app.middlewares.auth_middleware import AuthMiddleware
@@ -210,4 +215,149 @@ async def refresh_access_token(
     payload=Depends(dependencies.validate_refreshToken)
 ):
     return await auth_controller.verify_refresh_token(request, response, payload)
+
+
+AVATAR_BUCKET = "user_avatars"
+AVATAR_MAX_BYTES = 5 * 1024 * 1024
+AVATAR_MIME_MAP = {
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".png": "image/png",
+    ".webp": "image/webp",
+    ".gif": "image/gif",
+}
+AVATAR_ALLOWED_TYPES = set(AVATAR_MIME_MAP.values())
+
+
+def _can_edit_avatar(caller: dict, target_user_id: str, target_company_id) -> bool:
+    caller_id = str(caller.get("id") or caller.get("_id") or "")
+    if caller_id == target_user_id:
+        return True
+    roles = caller.get("userRole") or []
+    role_codes = {r.get("code") for r in roles if isinstance(r, dict)}
+    if "SUPER_ADMIN" in role_codes:
+        return True
+    if "COMPANY_ADMIN" in role_codes:
+        caller_company = caller.get("companyId")
+        if isinstance(caller_company, dict):
+            caller_company = caller_company.get("id") or caller_company.get("_id")
+        return str(caller_company or "") == str(target_company_id or "")
+    return False
+
+
+@router.post("/avatar/{user_id}", status_code=200, dependencies=[Depends(dependencies.authorized)])
+async def upload_user_avatar(request: Request, user_id: str, file: UploadFile = File(...)):
+    db = importlib.import_module("app.db.db").db
+    if db is None:
+        raise AppException(503, "Database unavailable")
+    try:
+        target_oid = ObjectId(user_id)
+    except Exception:
+        raise AppException(400, "Invalid user ID")
+    target = await db.users.find_one({"_id": target_oid, "deletedAt": None}, {"companyId": 1, "avatarGridfsId": 1})
+    if not target:
+        raise AppException(404, "User not found")
+    if not _can_edit_avatar(request.state.user, user_id, target.get("companyId")):
+        raise AppException(403, "You can only update your own profile picture")
+
+    raw_ct = (file.content_type or "").split(";")[0].strip().lower()
+    fname = (file.filename or "avatar.jpg").lower()
+    ext = "." + fname.rsplit(".", 1)[-1] if "." in fname else ""
+    content_type = raw_ct if raw_ct in AVATAR_ALLOWED_TYPES else AVATAR_MIME_MAP.get(ext, "")
+    if content_type not in AVATAR_ALLOWED_TYPES:
+        raise AppException(400, "Only JPG, PNG, WebP, or GIF images are allowed")
+
+    data = await file.read(AVATAR_MAX_BYTES + 1)
+    await file.close()
+    if not data:
+        raise AppException(400, "Uploaded image is empty")
+    if len(data) > AVATAR_MAX_BYTES:
+        raise AppException(400, "Profile picture must be 5 MB or smaller")
+
+    bucket = AsyncIOMotorGridFSBucket(db, bucket_name=AVATAR_BUCKET)
+    old_grid_id = target.get("avatarGridfsId")
+    grid_id = await bucket.upload_from_stream(
+        f"avatar-{user_id}",
+        data,
+        metadata={"userId": user_id, "contentType": content_type},
+    )
+    if old_grid_id:
+        try:
+            await bucket.delete(ObjectId(old_grid_id))
+        except Exception:
+            pass
+
+    avatar_url = f"/auth/avatar/{user_id}?v={int(time.time())}"
+    await db.users.update_one(
+        {"_id": target_oid},
+        {"$set": {"profilePicture": avatar_url, "avatarGridfsId": str(grid_id)}},
+    )
+    return successResponse(200, "Profile picture updated successfully", {"profilePicture": avatar_url})
+
+
+@router.delete("/avatar/{user_id}", status_code=200, dependencies=[Depends(dependencies.authorized)])
+async def delete_user_avatar(request: Request, user_id: str):
+    db = importlib.import_module("app.db.db").db
+    if db is None:
+        raise AppException(503, "Database unavailable")
+    try:
+        target_oid = ObjectId(user_id)
+    except Exception:
+        raise AppException(400, "Invalid user ID")
+    target = await db.users.find_one({"_id": target_oid, "deletedAt": None}, {"companyId": 1, "avatarGridfsId": 1})
+    if not target:
+        raise AppException(404, "User not found")
+    if not _can_edit_avatar(request.state.user, user_id, target.get("companyId")):
+        raise AppException(403, "You can only remove your own profile picture")
+
+    old_grid_id = target.get("avatarGridfsId")
+    if old_grid_id:
+        bucket = AsyncIOMotorGridFSBucket(db, bucket_name=AVATAR_BUCKET)
+        try:
+            await bucket.delete(ObjectId(old_grid_id))
+        except Exception:
+            pass
+
+    await db.users.update_one(
+        {"_id": target_oid},
+        {"$set": {"profilePicture": None, "avatarGridfsId": None}},
+    )
+    return successResponse(200, "Profile picture removed", {"profilePicture": None})
+
+
+@router.get("/avatar/{user_id}")
+async def get_user_avatar(user_id: str):
+    db = importlib.import_module("app.db.db").db
+    if db is None:
+        raise AppException(503, "Database unavailable")
+    try:
+        target_oid = ObjectId(user_id)
+    except Exception:
+        raise AppException(404, "Avatar not found")
+    target = await db.users.find_one({"_id": target_oid}, {"avatarGridfsId": 1})
+    if not target or not target.get("avatarGridfsId"):
+        raise AppException(404, "Avatar not found")
+    bucket = AsyncIOMotorGridFSBucket(db, bucket_name=AVATAR_BUCKET)
+    try:
+        grid_out = await bucket.open_download_stream(ObjectId(target["avatarGridfsId"]))
+    except Exception:
+        raise AppException(404, "Avatar not found")
+
+    content_type = (grid_out.metadata or {}).get("contentType", "image/jpeg")
+
+    async def iterator():
+        while True:
+            chunk = await grid_out.read(65536)
+            if not chunk:
+                break
+            yield chunk
+
+    return StreamingResponse(
+        iterator(),
+        media_type=content_type,
+        headers={
+            "Cache-Control": "public, max-age=3600",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
    

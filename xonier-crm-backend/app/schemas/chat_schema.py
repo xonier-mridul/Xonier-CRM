@@ -1,4 +1,5 @@
 """Public chat commands; company/sender/room IDs always come from the server."""
+from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
@@ -74,3 +75,27 @@ class ConversationUpdate(Command):
 class UserStatusUpdate(Command):
     emoji: str = Field(default="", max_length=16)
     text: str = Field(default="", max_length=80)
+
+
+class ReminderCreate(Command):
+    conversationId: str = Field(min_length=1, max_length=64)
+    messageId: str = Field(min_length=1, max_length=64)
+    remindAt: datetime
+    note: str = Field(default="", max_length=280)
+
+
+class ReminderUpdate(Command):
+    status: Literal["pending", "completed", "dismissed"] | None = None
+    remindAt: datetime | None = None
+    note: str | None = Field(default=None, max_length=280)
+
+
+class SlackPreviewRequest(Command):
+    token: str = Field(min_length=10, max_length=300)
+
+
+class SlackImportRequest(Command):
+    token: str = Field(min_length=10, max_length=300)
+    channelIds: list[str] = Field(min_length=1, max_length=50)
+    includeFiles: bool = True
+    maxMessagesPerChannel: int = Field(default=500, ge=10, le=2000)

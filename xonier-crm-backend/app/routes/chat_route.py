@@ -7,8 +7,9 @@ from fastapi import APIRouter, Depends, File, Query, Request, UploadFile, WebSoc
 from app.core.chat_runtime import Socket, chat_runtime
 from app.core.config import get_setting
 from app.schemas.chat_schema import (CallCreate, ConversationCreate, ConversationUpdate, FileUpload, MemberAdd,
-    MessageCreate, MessageEdit, Reaction, ReadPosition, UserStatusUpdate)
-from app.services import chat_calls, chat_storage
+    MessageCreate, MessageEdit, Reaction, ReadPosition, ReminderCreate, ReminderUpdate, SlackImportRequest,
+    SlackPreviewRequest, UserStatusUpdate)
+from app.services import chat_calls, chat_slack_import, chat_storage
 from app.services.chat_auth import actor, authenticate
 from app.services.chat_policy import oid, public
 from app.services.chat_service import ChatService
@@ -60,6 +61,57 @@ async def update_status(command: UserStatusUpdate, svc=Depends(service)):
     await chat_runtime.limit(svc.actor, "status", 60)
     status = await chat_runtime.set_status(svc.actor, command.emoji, command.text)
     return successResponse(data={"status": status})
+
+
+@router.get("/reminders")
+async def list_reminders(includeCompleted: bool = Query(False), svc=Depends(service)):
+    return successResponse(data=await svc.list_reminders(include_completed=includeCompleted))
+
+
+@router.post("/reminders", status_code=201)
+async def create_reminder(command: ReminderCreate, svc=Depends(service)):
+    await chat_runtime.limit(svc.actor, "reminders", 60)
+    return successResponse(201, data=await svc.create_reminder(command))
+
+
+@router.patch("/reminders/{rid}")
+async def update_reminder(rid: str, command: ReminderUpdate, svc=Depends(service)):
+    await chat_runtime.limit(svc.actor, "reminders", 60)
+    return successResponse(data=await svc.update_reminder(rid, command))
+
+
+@router.delete("/reminders/{rid}")
+async def delete_reminder(rid: str, svc=Depends(service)):
+    await chat_runtime.limit(svc.actor, "reminders", 60)
+    return successResponse(data=await svc.delete_reminder(rid))
+
+
+@router.get("/search")
+async def global_search(
+    q: str = Query("", max_length=100),
+    scope: str = Query("all", pattern="^(all|messages|files|conversations)$"),
+    svc=Depends(service),
+):
+    await chat_runtime.limit(svc.actor, "search", 120)
+    return successResponse(data=await svc.global_search(q, scope))
+
+
+@router.post("/slack/preview")
+async def slack_preview(command: SlackPreviewRequest, svc=Depends(service)):
+    await chat_runtime.limit(svc.actor, "slack_import", 20)
+    return successResponse(data=await chat_slack_import.preview_slack_workspace(svc, command.token))
+
+
+@router.post("/slack/import")
+async def slack_import(command: SlackImportRequest, svc=Depends(service)):
+    await chat_runtime.limit(svc.actor, "slack_import", 10)
+    return successResponse(data=await chat_slack_import.import_slack_channels(
+        svc,
+        command.token,
+        command.channelIds,
+        include_files=command.includeFiles,
+        max_messages_per_channel=command.maxMessagesPerChannel,
+    ))
 
 
 @router.get("/channels/discover")

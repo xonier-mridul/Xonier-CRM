@@ -6,7 +6,7 @@ import asyncio
 import hashlib
 import json
 import re
-from datetime import timedelta
+from datetime import timedelta, timezone
 
 from bson import ObjectId
 from pymongo import ASCENDING, DESCENDING, IndexModel, ReturnDocument
@@ -50,6 +50,26 @@ class ChatService:
         docs = await self.db.users.find(query, {"firstName": 1, "lastName": 1}).sort("firstName", 1).limit(100).to_list(100)
         return [{"id": str(d["_id"]), "name": " ".join(filter(None, [d.get("firstName"), d.get("lastName")]))} for d in docs]
 
+    async def _attach_member_avatars(self, docs):
+        if not docs:
+            return docs
+        all_ids = {m for doc in docs for m in (doc.get("memberIds") or [])}
+        valid_oids = []
+        for mid in all_ids:
+            try:
+                valid_oids.append(oid(mid))
+            except Exception:
+                pass
+        avatars = {}
+        if valid_oids:
+            users = await self.db.users.find(
+                {"_id": {"$in": valid_oids}}, {"profilePicture": 1}
+            ).to_list(len(valid_oids))
+            avatars = {str(u["_id"]): u["profilePicture"] for u in users if u.get("profilePicture")}
+        for doc in docs:
+            doc["memberAvatars"] = {m: avatars[m] for m in (doc.get("memberIds") or []) if m in avatars}
+        return docs
+
     async def list_conversations(self):
         docs = await self.db.chat_conversations.find(self.scope(memberIds=self.uid)).sort("updatedAt", -1).limit(200).to_list(200)
         # One aggregation, rather than a database round trip per conversation.
@@ -63,6 +83,7 @@ class ChatService:
             counts = {item["_id"]: item["count"] for item in unread}
         for doc in docs:
             doc["unread"] = counts.get(str(doc["_id"]), 0)
+        await self._attach_member_avatars(docs)
         return public(docs)
 
     async def discover(self):
@@ -243,12 +264,18 @@ class ChatService:
             if emoji:
                 if message.get("deletedAt"):
                     raise AppException(409, "Message has been deleted")
-                users = set(message["reactions"].get(emoji, []))
-                users.symmetric_difference_update({self.uid})
-                if users:
+                already_same = self.uid in message["reactions"].get(emoji, [])
+                # Enforce one reaction per user per message: clear any prior reaction by this user
+                for existing_emoji in list(message["reactions"].keys()):
+                    remaining = [u for u in message["reactions"][existing_emoji] if u != self.uid]
+                    if remaining:
+                        message["reactions"][existing_emoji] = sorted(remaining)
+                    else:
+                        message["reactions"].pop(existing_emoji, None)
+                if not already_same:
+                    users = set(message["reactions"].get(emoji, []))
+                    users.add(self.uid)
                     message["reactions"][emoji] = sorted(users)
-                else:
-                    message["reactions"].pop(emoji, None)
             elif toggle_pin:
                 if message.get("deletedAt"):
                     raise AppException(409, "Message has been deleted")
@@ -340,6 +367,188 @@ class ChatService:
                 items.append(item)
         return items
 
+    async def create_reminder(self, command):
+        conv = await self.conversation(command.conversationId)
+        msg = await self.db.chat_messages.find_one(
+            self.scope(_id=oid(command.messageId), conversationId=command.conversationId, deletedAt=None)
+        )
+        if not msg:
+            raise AppException(404, "Message not found")
+        remind_at = command.remindAt
+        if remind_at.tzinfo is None:
+            remind_at = remind_at.replace(tzinfo=timezone.utc)
+        else:
+            remind_at = remind_at.astimezone(timezone.utc)
+        if remind_at <= now() - timedelta(seconds=10):
+            raise AppException(400, "Reminder time must be in the future")
+
+        names = conv.get("memberNames") or {}
+        if conv.get("kind") == "dm":
+            other = next((m for m in (conv.get("memberIds") or []) if m != self.uid), None)
+            conv_name = names.get(other, "Direct message") if other else f"{names.get(self.uid, 'Personal Space')} (you)"
+        else:
+            conv_name = conv.get("name") or "Conversation"
+
+        atts = msg.get("attachments") or []
+        if msg.get("text"):
+            preview = msg["text"].strip()[:240]
+        elif len(atts) == 1:
+            preview = f"📎 {atts[0].get('name', 'Attachment')}"[:240]
+        elif len(atts) > 1:
+            preview = f"📎 {len(atts)} attachments"
+        else:
+            preview = "Message"
+
+        doc = {
+            "companyId": self.company,
+            "userId": self.uid,
+            "conversationId": command.conversationId,
+            "conversationName": conv_name,
+            "messageId": str(msg["_id"]),
+            "senderName": msg.get("senderName") or "Teammate",
+            "messagePreview": preview,
+            "note": (command.note or "").strip(),
+            "remindAt": remind_at,
+            "status": "pending",
+            "createdAt": now(),
+            "triggeredAt": None,
+            "completedAt": None,
+        }
+        res = await self.db.chat_reminders.insert_one(doc)
+        doc["_id"] = res.inserted_id
+        return public(doc)
+
+    async def list_reminders(self, include_completed: bool = False):
+        current_time = now()
+        await self.db.chat_reminders.update_many(
+            self.scope(userId=self.uid, status="pending", remindAt={"$lte": current_time}),
+            {"$set": {"status": "triggered", "triggeredAt": current_time}},
+        )
+        statuses = ["triggered", "pending", "completed"] if include_completed else ["triggered", "pending"]
+        docs = await self.db.chat_reminders.find(
+            self.scope(userId=self.uid, status={"$in": statuses})
+        ).sort("remindAt", 1).limit(100).to_list(100)
+        return public(docs)
+
+    async def update_reminder(self, reminder_id: str, command):
+        doc = await self.db.chat_reminders.find_one(self.scope(_id=oid(reminder_id), userId=self.uid))
+        if not doc:
+            raise AppException(404, "Reminder not found")
+        updates = {}
+        if command.remindAt is not None:
+            remind_at = command.remindAt
+            remind_at = remind_at.replace(tzinfo=timezone.utc) if remind_at.tzinfo is None else remind_at.astimezone(timezone.utc)
+            if remind_at <= now() - timedelta(seconds=10):
+                raise AppException(400, "Snooze time must be in the future")
+            updates["remindAt"] = remind_at
+            updates["status"] = "pending"
+            updates["triggeredAt"] = None
+        if command.status is not None:
+            updates["status"] = command.status
+            if command.status == "completed":
+                updates["completedAt"] = now()
+        if command.note is not None:
+            updates["note"] = command.note.strip()
+        if updates:
+            await self.db.chat_reminders.update_one(
+                self.scope(_id=doc["_id"], userId=self.uid),
+                {"$set": updates},
+            )
+            doc.update(updates)
+        return public(doc)
+
+    async def delete_reminder(self, reminder_id: str):
+        res = await self.db.chat_reminders.delete_one(self.scope(_id=oid(reminder_id), userId=self.uid))
+        if res.deleted_count == 0:
+            raise AppException(404, "Reminder not found")
+        return {"deleted": True, "id": reminder_id}
+
+    async def global_search(self, q: str, scope: str = "all"):
+        term = (q or "").strip()
+        if not term:
+            return {"conversations": [], "messages": [], "files": []}
+        pattern = re.escape(term)
+        regex = {"$regex": pattern, "$options": "i"}
+
+        convs = await self.db.chat_conversations.find(
+            self.scope(memberIds=self.uid)
+        ).sort("updatedAt", DESCENDING).limit(200).to_list(200)
+        if not convs:
+            return {"conversations": [], "messages": [], "files": []}
+
+        conv_map = {}
+        conv_name_map = {}
+        conv_kind_map = {}
+        for c in convs:
+            cid = str(c["_id"])
+            conv_map[cid] = c
+            names = c.get("memberNames") or {}
+            if c.get("kind") == "dm":
+                other = next((m for m in (c.get("memberIds") or []) if m != self.uid), None)
+                cname = names.get(other, "Direct message") if other else f"{names.get(self.uid, 'Personal Space')} (you)"
+            else:
+                cname = c.get("name") or "Conversation"
+            conv_name_map[cid] = cname
+            conv_kind_map[cid] = c.get("kind", "dm")
+
+        cids = list(conv_map.keys())
+        lower_term = term.lower()
+
+        matched_convs = []
+        if scope in ("all", "conversations"):
+            for cid, c in conv_map.items():
+                cname = conv_name_map[cid]
+                desc = c.get("description") or ""
+                if lower_term in cname.lower() or lower_term in desc.lower():
+                    matched_convs.append({
+                        "id": cid,
+                        "kind": c.get("kind", "dm"),
+                        "name": cname,
+                        "description": desc,
+                        "visibility": c.get("visibility", "private"),
+                    })
+                    if len(matched_convs) >= 15:
+                        break
+
+        matched_messages = []
+        if scope in ("all", "messages"):
+            msg_docs = await self.db.chat_messages.find(
+                self.scope(conversationId={"$in": cids}, deletedAt=None, text=regex)
+            ).sort("createdAt", DESCENDING).limit(30).to_list(30)
+            for m in msg_docs:
+                item = public(m)
+                cid = item["conversationId"]
+                item["conversationName"] = conv_name_map.get(cid, "Conversation")
+                item["conversationKind"] = conv_kind_map.get(cid, "dm")
+                matched_messages.append(item)
+
+        matched_files = []
+        if scope in ("all", "files"):
+            file_docs = await self.db.chat_files.find(
+                self.scope(conversationId={"$in": cids}, state="ready", messageId={"$ne": None}, name=regex)
+            ).sort("createdAt", DESCENDING).limit(30).to_list(30)
+            if file_docs:
+                msg_ids = [oid(f["messageId"]) for f in file_docs if f.get("messageId")]
+                active_msgs = await self.db.chat_messages.find(
+                    self.scope(_id={"$in": msg_ids}, deletedAt=None), {"_id": 1}
+                ).to_list(len(msg_ids))
+                active_set = {str(m["_id"]) for m in active_msgs}
+                for f in file_docs:
+                    if f.get("messageId") in active_set:
+                        item = public(f)
+                        cid = item.get("conversationId", "")
+                        c = conv_map.get(cid) or {}
+                        names = c.get("memberNames") or {}
+                        item["conversationName"] = conv_name_map.get(cid, "Conversation")
+                        item["uploaderName"] = names.get(f.get("uploaderId"), "Teammate")
+                        matched_files.append(item)
+
+        return {
+            "conversations": matched_convs,
+            "messages": matched_messages,
+            "files": matched_files,
+        }
+
 
 async def init_chat_indexes():
     db = database()
@@ -362,3 +571,4 @@ async def init_chat_indexes():
     ])
     await db.chat_files.create_index([("state", 1), ("scanLease", 1)])
     await db.chat_calls.create_index([("companyId", 1), ("conversationId", 1), ("createdAt", -1)])
+    await db.chat_reminders.create_index([("companyId", 1), ("userId", 1), ("status", 1), ("remindAt", 1)])

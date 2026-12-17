@@ -76,21 +76,43 @@ export function playNotificationChime() {
   }
 }
 
-export function showDesktopNotification(title: string, body: string, onClick?: () => void) {
+export function showDesktopNotification(
+  title: string,
+  body: string,
+  onClick?: () => void,
+  options?: { requireInteraction?: boolean; tag?: string; silent?: boolean },
+) {
   if (typeof window === "undefined" || !("Notification" in window)) return;
   if (Notification.permission !== "granted") return;
   try {
-    const n = new Notification(title, { body, silent: true });
-    if (onClick) {
-      n.onclick = () => {
-        window.focus();
-        onClick();
-        n.close();
-      };
+    const n = new Notification(title, {
+      body,
+      icon: "/favicon.ico",
+      badge: "/favicon.ico",
+      silent: options?.silent ?? false,
+      requireInteraction: options?.requireInteraction ?? false,
+      tag: options?.tag,
+    });
+    n.onclick = () => {
+      window.focus();
+      onClick?.();
+      n.close();
+    };
+    if (!options?.requireInteraction) {
+      setTimeout(() => n.close(), 8000);
     }
-    setTimeout(() => n.close(), 5000);
   } catch {
     /* ignore */
+  }
+}
+
+export async function requestDesktopNotificationPermission(): Promise<NotificationPermission | "unsupported"> {
+  if (typeof window === "undefined" || !("Notification" in window)) return "unsupported";
+  if (Notification.permission === "granted") return "granted";
+  try {
+    return await Notification.requestPermission();
+  } catch {
+    return Notification.permission;
   }
 }
 

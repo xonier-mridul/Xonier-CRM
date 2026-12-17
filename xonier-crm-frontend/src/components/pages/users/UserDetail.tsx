@@ -65,6 +65,7 @@ import { Company } from "@/src/types/company/company.types";
 import { useTranslation } from "react-i18next";
 import { LiaStarSolid } from "react-icons/lia";
 import { FormatDate } from "../../common/FormateDate";
+import UserAvatarUploader from "./UserAvatarUploader";
 
 export interface DateRangeFilter {
   from: string; // "2026-01-01"
@@ -1050,20 +1051,14 @@ const language = i18n.resolvedLanguage ?? "en";
         </div>
         <div className="px-6 pb-6">
           <div className="flex items-end justify-between -mt-10 mb-4 flex-wrap gap-4">
-            <div className="relative">
-              <div className="w-20 h-20 rounded-2xl border-4 border-white dark:border-gray-800 overflow-hidden bg-slate-100 shadow-xl">
-                <Image
-                  src="/images/dummy-user.png"
-                  width={80}
-                  height={80}
-                  alt={t("user")}
-                  className="object-cover"
-                />
-              </div>
-              <div
-                className={`absolute -bottom-1 -right-1 w-5 h-5 rounded-full border-2 border-white dark:border-gray-800 ${userData.status ? "bg-emerald-500" : "bg-gray-400"}`}
-              />
-            </div>
+            <UserAvatarUploader
+              userId={String(userData.id ?? userData._id ?? "")}
+              initialAvatar={(userData as { profilePicture?: string | null }).profilePicture}
+              firstName={userData.firstName}
+              lastName={userData.lastName}
+              statusOnline={Boolean(userData.status)}
+              variant="profile-header"
+            />
             <div className="pb-1">
               <PrimaryButton
                 text={t("edit_profile")}

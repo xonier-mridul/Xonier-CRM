@@ -1,8 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useSelector } from "react-redux";
-import type { RootState } from "@/src/store";
 import {
   AtSign,
   Bold,
@@ -16,10 +14,12 @@ import {
   Image as ImageIcon,
   Italic,
   List,
+  ListOrdered,
   Loader2,
   Mic,
-  Paperclip,
+  Plus,
   Presentation,
+  Quote,
   Send,
   Smile,
   Square,
@@ -60,28 +60,28 @@ function formatDuration(sec: number) {
 function chipIcon(file: Attachment) {
   const ct = (file.contentType || "").toLowerCase();
   const name = (file.name || "").toLowerCase();
-  if (ct.startsWith("image/")) return <ImageIcon size={15} className="shrink-0 text-cyan-600" />;
-  if (ct.startsWith("video/")) return <FileVideo size={15} className="shrink-0 text-purple-600" />;
-  if (ct.startsWith("audio/")) return <FileAudio size={15} className="shrink-0 text-pink-600" />;
-  if (ct === "application/pdf" || name.endsWith(".pdf")) return <FileText size={15} className="shrink-0 text-red-500" />;
+  if (ct.startsWith("image/")) return <ImageIcon size={15} className="shrink-0 text-[var(--chat-link)]" />;
+  if (ct.startsWith("video/")) return <FileVideo size={15} className="shrink-0 text-purple-400" />;
+  if (ct.startsWith("audio/")) return <FileAudio size={15} className="shrink-0 text-pink-400" />;
+  if (ct === "application/pdf" || name.endsWith(".pdf")) return <FileText size={15} className="shrink-0 text-red-400" />;
   if (ct.includes("spreadsheet") || ct.includes("excel") || /\.(xlsx?|csv|ods)$/.test(name)) {
-    return <FileSpreadsheet size={15} className="shrink-0 text-emerald-600" />;
+    return <FileSpreadsheet size={15} className="shrink-0 text-emerald-400" />;
   }
   if (ct.includes("presentation") || ct.includes("powerpoint") || /\.(pptx?|odp)$/.test(name)) {
-    return <Presentation size={15} className="shrink-0 text-orange-500" />;
+    return <Presentation size={15} className="shrink-0 text-orange-400" />;
   }
-  if (ct.includes("word") || /\.(docx?|odt|rtf)$/.test(name)) return <FileText size={15} className="shrink-0 text-blue-600" />;
+  if (ct.includes("word") || /\.(docx?|odt|rtf)$/.test(name)) return <FileText size={15} className="shrink-0 text-blue-400" />;
   if (ct.includes("zip") || ct.includes("rar") || ct.includes("tar") || ct.includes("gzip") || ct.includes("7z") || /\.(zip|rar|7z|tar|gz)$/.test(name)) {
-    return <FileArchive size={15} className="shrink-0 text-amber-600" />;
+    return <FileArchive size={15} className="shrink-0 text-amber-400" />;
   }
   if (ct.includes("json") || ct.includes("xml") || /\.(json|xml|md|log|txt)$/.test(name)) {
-    return <FileCode2 size={15} className="shrink-0 text-violet-600" />;
+    return <FileCode2 size={15} className="shrink-0 text-violet-400" />;
   }
-  return <FileText size={15} className="shrink-0 text-slate-500" />;
+  return <FileText size={15} className="shrink-0 text-[var(--chat-secondary)]" />;
 }
 
-/** Serialize WYSIWYG contentEditable DOM into Slack-style Markdown for storage/delivery. */
-function serializeNode(node: Node): string {
+/** Serialize WYSIWYG contentEditable DOM into Slack-style Markdown. */
+function serializeNode(node: Node, listIndex?: number): string {
   if (node.nodeType === Node.TEXT_NODE) {
     return (node.textContent || "").replace(/\u200B/g, "");
   }
@@ -90,43 +90,51 @@ function serializeNode(node: Node): string {
   const tag = el.tagName.toLowerCase();
   if (tag === "br") return "\n";
 
-  const inner = Array.from(el.childNodes).map(serializeNode).join("");
+  if (tag === "ol") {
+    let idx = 1;
+    return Array.from(el.childNodes)
+      .map(child => {
+        if (child.nodeType === Node.ELEMENT_NODE && (child as HTMLElement).tagName.toLowerCase() === "li") {
+          return serializeNode(child, idx++);
+        }
+        return serializeNode(child);
+      })
+      .join("");
+  }
+
+  const inner = Array.from(el.childNodes).map(n => serializeNode(n)).join("");
   const trimmed = inner.trim();
 
-  if (tag === "strong" || tag === "b") {
-    return trimmed ? `*${trimmed}*` : inner;
-  }
-  if (tag === "em" || tag === "i") {
-    return trimmed ? `_${trimmed}_` : inner;
-  }
-  if (tag === "s" || tag === "strike" || tag === "del") {
-    return trimmed ? `~${trimmed}~` : inner;
-  }
-  if (tag === "code") {
-    return trimmed ? `\`${trimmed}\`` : "";
+  if (tag === "strong" || tag === "b") return trimmed ? `*${trimmed}*` : inner;
+  if (tag === "em" || tag === "i") return trimmed ? `_${trimmed}_` : inner;
+  if (tag === "s" || tag === "strike" || tag === "del") return trimmed ? `~${trimmed}~` : inner;
+  if (tag === "code") return trimmed ? `\`${trimmed}\`` : "";
+  if (tag === "blockquote") {
+    return inner
+      .replace(/\n+$/, "")
+      .split("\n")
+      .map(l => `> ${l}`)
+      .join("\n") + "\n";
   }
   if (tag === "li") {
-    return `- ${inner.replace(/\n+$/, "")}\n`;
+    const clean = inner.replace(/\n+$/, "");
+    return listIndex !== undefined ? `${listIndex}. ${clean}\n` : `- ${clean}\n`;
   }
-  if (tag === "ul" || tag === "ol") {
-    return `${inner.endsWith("\n") ? inner : `${inner}\n`}`;
-  }
-  if (tag === "div" || tag === "p") {
-    return `${inner}\n`;
-  }
+  if (tag === "ul") return inner.endsWith("\n") ? inner : `${inner}\n`;
+  if (tag === "div" || tag === "p") return `${inner}\n`;
   return inner;
 }
 
 function editorToMarkdown(el: HTMLElement | null): string {
   if (!el) return "";
-  const raw = Array.from(el.childNodes).map(serializeNode).join("");
+  const raw = Array.from(el.childNodes).map(n => serializeNode(n)).join("");
   return raw.replace(/\u200B/g, "").replace(/\n{3,}/g, "\n\n").trim();
 }
 
-function closestCodeElement(node: Node | null, root: HTMLElement | null): HTMLElement | null {
+function closestTag(node: Node | null, root: HTMLElement | null, tagName: string): HTMLElement | null {
   let curr: Node | null = node;
   while (curr && curr !== root) {
-    if (curr.nodeType === Node.ELEMENT_NODE && (curr as HTMLElement).tagName.toLowerCase() === "code") {
+    if (curr.nodeType === Node.ELEMENT_NODE && (curr as HTMLElement).tagName.toLowerCase() === tagName) {
       return curr as HTMLElement;
     }
     curr = curr.parentNode;
@@ -158,47 +166,31 @@ interface ActiveFormats {
   strike: boolean;
   code: boolean;
   list: boolean;
+  orderedList: boolean;
+  quote: boolean;
 }
 
 export default function ChatComposer({
   cid,
   parentId = null,
+  targetName = "",
   members = [],
   isChannel = false,
   onSend,
 }: {
   cid: string;
   parentId?: string | null;
+  targetName?: string;
   members?: { id: string; name: string }[];
   isChannel?: boolean;
   onSend: (command: SendMessage) => Promise<boolean>;
 }) {
   const { uid, capabilities, typing } = useChat();
-  const authFirstName = useSelector((state: RootState) => state.auth.user?.firstName);
-  const firstName = useMemo(() => {
-    const raw = authFirstName?.trim() || members.find(m => m.id === uid)?.name?.trim() || "";
-    return raw.split(/\s+/)[0] || "";
-  }, [authFirstName, members, uid]);
-
-  const dynamicPlaceholder = useMemo(() => {
-    if (parentId) return firstName ? `Reply in thread, ${firstName}…` : "Reply in thread…";
-    const templates = firstName
-      ? [
-          `What's on your mind, ${firstName}?`,
-          `Note down something, ${firstName}…`,
-          `Share an update, ${firstName}…`,
-          `Drop a message or idea, ${firstName}…`,
-        ]
-      : [
-          "What's on your mind?",
-          "Note down something…",
-          "Share an update…",
-          "Drop a message or idea…",
-        ];
-    let hash = 0;
-    for (let i = 0; i < cid.length; i++) hash = (hash * 31 + cid.charCodeAt(i)) | 0;
-    return templates[Math.abs(hash) % templates.length];
-  }, [cid, firstName, parentId]);
+  const placeholder = parentId
+    ? "Reply…"
+    : targetName
+      ? `Message ${isChannel ? `#${targetName}` : targetName}`
+      : "Write a message…";
 
   const key = `trakeroo:chat:draft:${uid}:${cid}:${parentId || "main"}`;
   const [hasText, setHasText] = useState(false);
@@ -218,6 +210,8 @@ export default function ChatComposer({
     strike: false,
     code: false,
     list: false,
+    orderedList: false,
+    quote: false,
   });
 
   const input = useRef<HTMLInputElement>(null);
@@ -244,7 +238,7 @@ export default function ChatComposer({
     for (const m of members) {
       if (!m.name) continue;
       if (m.name.toLowerCase().includes(q)) {
-        list.push({ id: m.id, label: m.name, sub: m.id === uid ? "You" : "Member" });
+        list.push({ id: m.id, label: m.name, sub: m.id === uid ? "you" : "" });
       }
     }
     return list.slice(0, 6);
@@ -256,7 +250,7 @@ export default function ChatComposer({
     const sel = window.getSelection();
     const inside = Boolean(sel && sel.rangeCount > 0 && el.contains(sel.anchorNode));
     if (!inside) {
-      setFormats({ bold: false, italic: false, strike: false, code: false, list: false });
+      setFormats({ bold: false, italic: false, strike: false, code: false, list: false, orderedList: false, quote: false });
       return;
     }
     try {
@@ -264,11 +258,13 @@ export default function ChatComposer({
         bold: document.queryCommandState("bold"),
         italic: document.queryCommandState("italic"),
         strike: document.queryCommandState("strikeThrough"),
-        code: Boolean(closestCodeElement(sel?.anchorNode || null, el)),
+        code: Boolean(closestTag(sel?.anchorNode || null, el, "code")),
         list: document.queryCommandState("insertUnorderedList"),
+        orderedList: document.queryCommandState("insertOrderedList"),
+        quote: Boolean(closestTag(sel?.anchorNode || null, el, "blockquote")),
       });
     } catch {
-      /* ignore unsupported command state */
+      /* ignore */
     }
   }, []);
 
@@ -293,7 +289,7 @@ export default function ChatComposer({
           setAttachments(saved.attachments);
           setError("An earlier message was not confirmed. Send to safely retry it.");
         }
-      } catch { /* private browsing or invalid saved draft */ }
+      } catch { /* ignore */ }
     };
     void restore();
 
@@ -319,7 +315,7 @@ export default function ChatComposer({
 
   const clearPending = () => {
     failed.current = null;
-    try { sessionStorage.removeItem(`${key}:pending`); } catch { /* private browsing */ }
+    try { sessionStorage.removeItem(`${key}:pending`); } catch { /* ignore */ }
   };
 
   const detectMention = () => {
@@ -339,16 +335,15 @@ export default function ChatComposer({
     const el = editorRef.current;
     if (!el) return;
     const md = editorToMarkdown(el);
-    // Clean up empty leftover <br> so CSS placeholder shows cleanly
     if (!md && el.innerHTML !== "") {
-      if (el.textContent?.replace(/\u200B/g, "") === "" && !el.querySelector("li, code")) {
+      if (el.textContent?.replace(/\u200B/g, "") === "" && !el.querySelector("li, code, blockquote")) {
         el.innerHTML = "";
       }
     }
     setHasText(Boolean(md));
     clearPending();
     setError("");
-    try { sessionStorage.setItem(key, md); } catch { /* private browsing */ }
+    try { sessionStorage.setItem(key, md); } catch { /* ignore */ }
     detectMention();
     syncFormatState();
     if (Date.now() - lastTyping.current > 2000) {
@@ -370,9 +365,20 @@ export default function ChatComposer({
     sel?.addRange(range);
   };
 
-  const toggleExecFormat = (cmd: "bold" | "italic" | "strikeThrough" | "insertUnorderedList") => {
+  const toggleExecFormat = (cmd: "bold" | "italic" | "strikeThrough" | "insertUnorderedList" | "insertOrderedList") => {
     focusEditorEnd();
     document.execCommand(cmd, false);
+    syncFormatState();
+    handleEditorChange();
+  };
+
+  const toggleBlockquote = () => {
+    const el = editorRef.current;
+    if (!el) return;
+    focusEditorEnd();
+    const sel = window.getSelection();
+    const existing = closestTag(sel?.anchorNode || null, el, "blockquote");
+    document.execCommand("formatBlock", false, existing ? "div" : "blockquote");
     syncFormatState();
     handleEditorChange();
   };
@@ -384,11 +390,10 @@ export default function ChatComposer({
     const sel = window.getSelection();
     if (!sel || sel.rangeCount === 0) return;
     const range = sel.getRangeAt(0);
-    const existingCode = closestCodeElement(range.startContainer, el);
+    const existingCode = closestTag(range.startContainer, el, "code");
 
     if (existingCode) {
       if (range.collapsed) {
-        // Exit the <code> pill cleanly by placing caret right after it
         const after = document.createTextNode(ZWS);
         existingCode.parentNode?.insertBefore(after, existingCode.nextSibling);
         const nextRange = document.createRange();
@@ -396,12 +401,8 @@ export default function ChatComposer({
         nextRange.collapse(true);
         sel.removeAllRanges();
         sel.addRange(nextRange);
-        // Remove empty code tag if user toggled it off without typing
-        if (!existingCode.textContent?.replace(/\u200B/g, "")) {
-          existingCode.remove();
-        }
+        if (!existingCode.textContent?.replace(/\u200B/g, "")) existingCode.remove();
       } else {
-        // Unwrap <code>
         const textNode = document.createTextNode(existingCode.textContent || "");
         existingCode.parentNode?.replaceChild(textNode, existingCode);
         const nextRange = document.createRange();
@@ -415,8 +416,7 @@ export default function ChatComposer({
     }
 
     const codeEl = document.createElement("code");
-    codeEl.className = "rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[12px] text-rose-600 dark:bg-slate-800 dark:text-rose-300";
-
+    codeEl.className = "rounded border border-[var(--chat-border)] bg-[var(--chat-canvas)] px-1.5 py-0.5 font-mono text-[12px] text-[#E06C75]";
     if (range.collapsed) {
       const zwsNode = document.createTextNode(ZWS);
       codeEl.appendChild(zwsNode);
@@ -456,7 +456,6 @@ export default function ChatComposer({
     const sel = window.getSelection();
     if (!sel || sel.rangeCount === 0) return;
     const range = sel.getRangeAt(0);
-    // Delete `@<mentionQuery>` before the caret
     const charsToDelete = mentionQuery.length + 1;
     if (range.startContainer.nodeType === Node.TEXT_NODE && range.startOffset >= charsToDelete) {
       range.setStart(range.startContainer, range.startOffset - charsToDelete);
@@ -561,9 +560,7 @@ export default function ChatComposer({
       setRecording(true);
       setRecordSeconds(0);
       setError("");
-      recordTimerRef.current = window.setInterval(() => {
-        setRecordSeconds(prev => prev + 1);
-      }, 1000);
+      recordTimerRef.current = window.setInterval(() => setRecordSeconds(prev => prev + 1), 1000);
     } catch {
       setError("Microphone permission was denied.");
     }
@@ -600,9 +597,7 @@ export default function ChatComposer({
     dragDepth.current = 0;
     setDragging(false);
     if (!filesEnabled || sending || uploading) return;
-    if (e.dataTransfer.files?.length) {
-      void uploadFiles(e.dataTransfer.files);
-    }
+    if (e.dataTransfer.files?.length) void uploadFiles(e.dataTransfer.files);
   };
 
   const submit = async () => {
@@ -615,7 +610,7 @@ export default function ChatComposer({
       parentId,
     };
     failed.current = command;
-    try { sessionStorage.setItem(`${key}:pending`, JSON.stringify({ command, attachments })); } catch { /* private browsing */ }
+    try { sessionStorage.setItem(`${key}:pending`, JSON.stringify({ command, attachments })); } catch { /* ignore */ }
     setSending(true); setError(""); setMentionQuery(null); setEmojiOpen(false);
     const success = await onSend(command);
     if (!mounted.current) return;
@@ -624,12 +619,10 @@ export default function ChatComposer({
       if (editorRef.current) editorRef.current.innerHTML = "";
       setHasText(false);
       setAttachments([]);
-      setFormats({ bold: false, italic: false, strike: false, code: false, list: false });
+      setFormats({ bold: false, italic: false, strike: false, code: false, list: false, orderedList: false, quote: false });
       clearPending();
-      try { sessionStorage.removeItem(key); } catch { /* private browsing */ }
-      requestAnimationFrame(() => {
-        editorRef.current?.focus();
-      });
+      try { sessionStorage.removeItem(key); } catch { /* ignore */ }
+      requestAnimationFrame(() => editorRef.current?.focus());
     } else {
       failed.current = command;
       setError("Could not confirm delivery. Send again to retry safely.");
@@ -637,35 +630,37 @@ export default function ChatComposer({
   };
 
   const fmtBtn = (active: boolean) =>
-    `rounded-md p-1.5 transition ${
+    `rounded p-1.5 transition ${
       active
-        ? "bg-cyan-100 text-cyan-800 shadow-2xs dark:bg-cyan-900/70 dark:text-cyan-200"
-        : "text-slate-500 hover:bg-slate-200/60 hover:text-slate-800 dark:hover:bg-slate-700 dark:hover:text-slate-100"
+        ? "bg-[var(--chat-subtle-strong)] text-[var(--chat-heading)]"
+        : "text-[var(--chat-muted)] hover:bg-[var(--chat-subtle)] hover:text-[var(--chat-text)]"
     }`;
+
+  const canSend = !sending && uploading === null && !recording && (hasText || attachments.length > 0);
 
   return (
     <div
-      className="relative shrink-0 border-t border-slate-200/80 bg-white px-4 pb-3.5 pt-2.5 dark:border-slate-700/80 dark:bg-slate-900"
+      className="relative shrink-0 bg-[var(--chat-canvas)] px-5 pb-4 pt-1"
       onDragEnter={handleDragEnter}
       onDragOver={e => { if (e.dataTransfer.types.includes("Files")) e.preventDefault(); }}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
     >
       {dragging && (
-        <div className="pointer-events-none absolute inset-2 z-20 flex items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-cyan-500 bg-cyan-50/90 text-sm font-medium text-cyan-800 backdrop-blur-xs dark:bg-cyan-950/90 dark:text-cyan-200">
+        <div className="pointer-events-none absolute inset-2 z-20 flex items-center justify-center gap-2 rounded-xl border-2 border-dashed border-[#E08B6C] bg-[var(--chat-canvas)]/95 text-sm font-medium text-[var(--chat-link)] backdrop-blur-xs">
           <UploadCloud size={20} />
           <span>Drop photos, videos, PDFs or docs to attach</span>
         </div>
       )}
 
-      {/* @Mention Autocomplete Popover */}
+      {/* @Mention Autocomplete */}
       {mentionOptions.length > 0 && (
         <div
           role="listbox"
           aria-label="Mention a teammate"
-          className="absolute bottom-full left-4 z-30 mb-2 w-72 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl dark:border-slate-700 dark:bg-slate-800"
+          className="absolute bottom-full left-5 z-30 mb-2 w-72 overflow-hidden rounded-xl border border-[var(--chat-border)] bg-[var(--chat-surface)] shadow-2xl"
         >
-          <div className="border-b border-slate-100 px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-400 dark:border-slate-700">
+          <div className="border-b border-[var(--chat-border)] px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--chat-muted)]">
             Mention
           </div>
           {mentionOptions.map((option, idx) => (
@@ -676,40 +671,32 @@ export default function ChatComposer({
               aria-selected={idx === mentionIndex}
               onMouseDown={e => { e.preventDefault(); insertMention(option); }}
               className={`flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs transition ${
-                idx === mentionIndex
-                  ? "bg-cyan-50 text-cyan-900 dark:bg-cyan-950/70 dark:text-cyan-100"
-                  : "text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-700/60"
+                idx === mentionIndex ? "bg-[var(--chat-accent)] text-white" : "text-[var(--chat-text)] hover:bg-[var(--chat-subtle)]"
               }`}
             >
               <span className="flex items-center gap-2 truncate font-medium">
-                <span
-                  className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-[11px] font-bold ${
-                    option.isBroadcast
-                      ? "bg-amber-100 text-amber-700 dark:bg-amber-900/60 dark:text-amber-200"
-                      : "bg-cyan-100 text-cyan-700 dark:bg-cyan-900/60 dark:text-cyan-200"
-                  }`}
-                >
+                <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded bg-[var(--chat-subtle-strong)] text-[11px] font-bold">
                   @
                 </span>
                 <span className="truncate">{option.label}</span>
               </span>
-              {option.sub && <span className="shrink-0 text-[10px] text-slate-400">{option.sub}</span>}
+              {option.sub && <span className="shrink-0 text-[10px] opacity-70">{option.sub}</span>}
             </button>
           ))}
         </div>
       )}
 
-      {error && <p role="alert" className="mb-2 text-xs font-medium text-red-600 dark:text-red-400">{error}</p>}
+      {error && <p role="alert" className="mb-2 text-xs font-medium text-[#E06C75]">{error}</p>}
 
       {attachments.length > 0 && (
-        <div className="mb-2.5 flex flex-wrap gap-2">
+        <div className="mb-2 flex flex-wrap gap-2">
           {attachments.map(file => {
             const isImage = (file.contentType || "").startsWith("image/");
             if (isImage) {
               return (
                 <div
                   key={file.id}
-                  className="group relative h-16 w-16 overflow-hidden rounded-xl border border-slate-200 bg-slate-100 dark:border-slate-700 dark:bg-slate-800"
+                  className="group relative h-16 w-16 overflow-hidden rounded-lg border border-[var(--chat-border)] bg-[var(--chat-surface)]"
                   title={`${file.name} (${formatSize(file.size)})`}
                 >
                   {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -719,7 +706,7 @@ export default function ChatComposer({
                     disabled={sending}
                     aria-label={`Remove ${file.name}`}
                     onClick={() => { clearPending(); setAttachments(previous => previous.filter(a => a.id !== file.id)); }}
-                    className="absolute right-1 top-1 flex h-5 w-5 items-center justify-center rounded-full bg-slate-900/75 text-white opacity-90 transition hover:bg-red-600"
+                    className="absolute right-1 top-1 flex h-5 w-5 items-center justify-center rounded-full bg-black/80 text-white hover:bg-red-600"
                   >
                     <X size={12} />
                   </button>
@@ -729,19 +716,19 @@ export default function ChatComposer({
             return (
               <div
                 key={file.id}
-                className="flex max-w-[230px] items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800"
+                className="flex max-w-[230px] items-center gap-2 rounded-lg border border-[var(--chat-border)] bg-[var(--chat-surface)] px-3 py-2 text-xs"
               >
                 {chipIcon(file)}
                 <div className="min-w-0 flex-1">
-                  <p className="truncate font-medium text-slate-700 dark:text-slate-200" title={file.name}>{file.name}</p>
-                  <p className="text-[10px] text-slate-400">{formatSize(file.size)}</p>
+                  <p className="truncate font-medium text-[var(--chat-text)]" title={file.name}>{file.name}</p>
+                  <p className="text-[10px] text-[var(--chat-muted)]">{formatSize(file.size)}</p>
                 </div>
                 <button
                   type="button"
                   disabled={sending}
                   aria-label={`Remove ${file.name}`}
                   onClick={() => { clearPending(); setAttachments(previous => previous.filter(a => a.id !== file.id)); }}
-                  className="rounded p-0.5 text-slate-400 hover:bg-slate-200 hover:text-slate-700 dark:hover:bg-slate-700 dark:hover:text-slate-200"
+                  className="rounded p-0.5 text-[var(--chat-muted)] hover:bg-[var(--chat-subtle-strong)] hover:text-[var(--chat-heading)]"
                 >
                   <X size={13} />
                 </button>
@@ -751,73 +738,47 @@ export default function ChatComposer({
         </div>
       )}
 
-      <div className="w-full rounded-2xl border border-slate-200/90 bg-slate-50/50 transition focus-within:border-cyan-500/80 focus-within:bg-white focus-within:ring-4 focus-within:ring-cyan-500/10 dark:border-slate-700 dark:bg-slate-800/50 dark:focus-within:bg-slate-900">
-        {/* True Slack-Style Active Formatting Strip */}
-        <div className="flex items-center gap-0.5 border-b border-slate-200/60 px-2.5 py-1.5 dark:border-slate-700/60">
-          <button
-            type="button"
-            title="Bold (⌘B)"
-            aria-label="Bold"
-            aria-pressed={formats.bold}
-            onMouseDown={e => { e.preventDefault(); toggleExecFormat("bold"); }}
-            className={fmtBtn(formats.bold)}
-          >
+      {/* Slack Signature Composer Card */}
+      <div className="w-full rounded-lg border border-[var(--chat-border-strong)] bg-[var(--chat-surface)] transition focus-within:border-[#565856]">
+        {/* Top Formatting Bar (exact Slack order) */}
+        <div className="flex items-center gap-0.5 border-b border-[var(--chat-border-soft)] px-2 py-1">
+          <button type="button" title="Bold (⌘B)" aria-label="Bold" aria-pressed={formats.bold} onMouseDown={e => { e.preventDefault(); toggleExecFormat("bold"); }} className={fmtBtn(formats.bold)}>
             <Bold size={14} />
           </button>
-          <button
-            type="button"
-            title="Italic (⌘I)"
-            aria-label="Italic"
-            aria-pressed={formats.italic}
-            onMouseDown={e => { e.preventDefault(); toggleExecFormat("italic"); }}
-            className={fmtBtn(formats.italic)}
-          >
+          <button type="button" title="Italic (⌘I)" aria-label="Italic" aria-pressed={formats.italic} onMouseDown={e => { e.preventDefault(); toggleExecFormat("italic"); }} className={fmtBtn(formats.italic)}>
             <Italic size={14} />
           </button>
-          <button
-            type="button"
-            title="Strikethrough (⌘⇧X)"
-            aria-label="Strikethrough"
-            aria-pressed={formats.strike}
-            onMouseDown={e => { e.preventDefault(); toggleExecFormat("strikeThrough"); }}
-            className={fmtBtn(formats.strike)}
-          >
+          <button type="button" title="Strikethrough (⌘⇧X)" aria-label="Strikethrough" aria-pressed={formats.strike} onMouseDown={e => { e.preventDefault(); toggleExecFormat("strikeThrough"); }} className={fmtBtn(formats.strike)}>
             <Strikethrough size={14} />
           </button>
-          <button
-            type="button"
-            title="Inline code (⌘E)"
-            aria-label="Inline code"
-            aria-pressed={formats.code}
-            onMouseDown={e => { e.preventDefault(); toggleInlineCode(); }}
-            className={fmtBtn(formats.code)}
-          >
-            <Code size={14} />
+          <span className="mx-1 h-4 w-px bg-[var(--chat-subtle-strong)]" aria-hidden="true" />
+          <button type="button" title="Ordered list" aria-label="Ordered list" aria-pressed={formats.orderedList} onMouseDown={e => { e.preventDefault(); toggleExecFormat("insertOrderedList"); }} className={fmtBtn(formats.orderedList)}>
+            <ListOrdered size={14} />
           </button>
-          <button
-            type="button"
-            title="Bullet list"
-            aria-label="Bullet list"
-            aria-pressed={formats.list}
-            onMouseDown={e => { e.preventDefault(); toggleExecFormat("insertUnorderedList"); }}
-            className={fmtBtn(formats.list)}
-          >
+          <button type="button" title="Bulleted list" aria-label="Bulleted list" aria-pressed={formats.list} onMouseDown={e => { e.preventDefault(); toggleExecFormat("insertUnorderedList"); }} className={fmtBtn(formats.list)}>
             <List size={14} />
+          </button>
+          <span className="mx-1 h-4 w-px bg-[var(--chat-subtle-strong)]" aria-hidden="true" />
+          <button type="button" title="Blockquote" aria-label="Blockquote" aria-pressed={formats.quote} onMouseDown={e => { e.preventDefault(); toggleBlockquote(); }} className={fmtBtn(formats.quote)}>
+            <Quote size={14} />
+          </button>
+          <button type="button" title="Inline code (⌘E)" aria-label="Inline code" aria-pressed={formats.code} onMouseDown={e => { e.preventDefault(); toggleInlineCode(); }} className={fmtBtn(formats.code)}>
+            <Code size={14} />
           </button>
         </div>
 
-        {/* WYSIWYG Rich Text Input */}
+        {/* WYSIWYG Editor */}
         <div className="relative">
-          {!hasText && !formats.list && !formats.code && (
-            <span className="pointer-events-none absolute left-4 top-2.5 select-none text-sm text-slate-400">
-              {dynamicPlaceholder}
+          {!hasText && !formats.list && !formats.orderedList && !formats.code && !formats.quote && (
+            <span className="pointer-events-none absolute left-3.5 top-2.5 select-none text-[15px] text-[var(--chat-muted)]">
+              {placeholder}
             </span>
           )}
           <div
             ref={editorRef}
             role="textbox"
             aria-multiline="true"
-            aria-label={parentId ? "Write a thread reply" : "Write a message"}
+            aria-label={placeholder}
             contentEditable={!sending}
             suppressContentEditableWarning
             onInput={handleEditorChange}
@@ -833,34 +794,18 @@ export default function ChatComposer({
                 if (k === "x" && e.shiftKey) { e.preventDefault(); toggleExecFormat("strikeThrough"); return; }
               }
               if (mentionOptions.length > 0) {
-                if (e.key === "ArrowDown") {
-                  e.preventDefault();
-                  setMentionIndex(prev => (prev + 1) % mentionOptions.length);
-                  return;
-                }
-                if (e.key === "ArrowUp") {
-                  e.preventDefault();
-                  setMentionIndex(prev => (prev - 1 + mentionOptions.length) % mentionOptions.length);
-                  return;
-                }
-                if (e.key === "Enter" || e.key === "Tab") {
-                  e.preventDefault();
-                  insertMention(mentionOptions[mentionIndex] || mentionOptions[0]);
-                  return;
-                }
-                if (e.key === "Escape") {
-                  setMentionQuery(null);
-                  return;
-                }
+                if (e.key === "ArrowDown") { e.preventDefault(); setMentionIndex(prev => (prev + 1) % mentionOptions.length); return; }
+                if (e.key === "ArrowUp") { e.preventDefault(); setMentionIndex(prev => (prev - 1 + mentionOptions.length) % mentionOptions.length); return; }
+                if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); insertMention(mentionOptions[mentionIndex] || mentionOptions[0]); return; }
+                if (e.key === "Escape") { setMentionQuery(null); return; }
               }
               if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-                if (formats.list) {
-                  // Allow Enter inside bullet list; press Enter on empty bullet to exit list
+                if (formats.list || formats.orderedList) {
                   const sel = window.getSelection();
                   const li = sel?.anchorNode?.parentElement?.closest("li");
                   if (li && !li.textContent?.trim()) {
                     e.preventDefault();
-                    toggleExecFormat("insertUnorderedList");
+                    toggleExecFormat(formats.orderedList ? "insertOrderedList" : "insertUnorderedList");
                   }
                   return;
                 }
@@ -868,59 +813,48 @@ export default function ChatComposer({
                 void submit();
               }
             }}
-            className="min-h-[54px] max-h-44 w-full overflow-y-auto whitespace-pre-wrap break-words bg-transparent px-4 py-2.5 text-sm leading-relaxed text-slate-800 outline-none dark:text-slate-100 [&_ul]:list-disc [&_ul]:pl-5"
+            className="min-h-[46px] max-h-46 w-full overflow-y-auto whitespace-pre-wrap break-words bg-transparent px-3.5 py-2.5 text-[15px] leading-[1.46] text-[var(--chat-text)] outline-none [&_blockquote]:border-l-[3px] [&_blockquote]:border-[#565856] [&_blockquote]:pl-3 [&_ol]:list-decimal [&_ol]:pl-5 [&_ul]:list-disc [&_ul]:pl-5"
           />
         </div>
 
-        <div className="flex items-center justify-between px-2.5 pb-2 pt-1">
-          <div className="flex min-w-0 items-center gap-1">
-            <input
-              ref={input}
-              type="file"
-              multiple
-              className="hidden"
-              onChange={e => void uploadFiles(e.target.files)}
-              accept={ACCEPT_ATTR}
-            />
+        {/* Bottom Action Strip (Slack style: + Attach, Emoji, @, Mic on left; Green Send on right) */}
+        <div className="flex items-center justify-between px-2 pb-1.5 pt-0.5">
+          <div className="flex min-w-0 items-center gap-0.5">
+            <input ref={input} type="file" multiple className="hidden" onChange={e => void uploadFiles(e.target.files)} accept={ACCEPT_ATTR} />
             <button
               type="button"
               aria-label="Attach files"
-              title={filesEnabled ? "Attach photos, videos, PDFs, or docs" : "File sharing is disabled"}
+              title="Attach photos, videos, PDFs, or docs"
               disabled={!filesEnabled || uploading !== null || sending}
               onClick={() => input.current?.click()}
-              className="rounded-lg p-1.5 text-slate-500 transition hover:bg-slate-200/70 hover:text-cyan-700 disabled:opacity-30 dark:hover:bg-slate-700 dark:hover:text-cyan-300"
+              className="flex h-7 w-7 items-center justify-center rounded-full bg-[var(--chat-subtle)] text-[var(--chat-secondary)] transition hover:bg-[var(--chat-subtle-strong)] hover:text-[var(--chat-heading)] disabled:opacity-30"
             >
-              <Paperclip size={18} />
+              <Plus size={15} />
             </button>
 
-            {/* Emoji Picker Button */}
             <div ref={emojiRef} className="relative">
               <button
                 type="button"
                 aria-label="Insert emoji"
-                title="Insert emoji"
+                title="Emoji"
                 onClick={() => setEmojiOpen(prev => !prev)}
-                className={`rounded-lg p-1.5 transition ${
-                  emojiOpen
-                    ? "bg-cyan-50 text-cyan-700 dark:bg-cyan-950 dark:text-cyan-300"
-                    : "text-slate-500 hover:bg-slate-200/70 hover:text-cyan-700 dark:hover:bg-slate-700"
-                }`}
+                className={`rounded p-1.5 transition ${emojiOpen ? "bg-[var(--chat-subtle-strong)] text-[var(--chat-heading)]" : "text-[var(--chat-muted)] hover:bg-[var(--chat-subtle)] hover:text-[var(--chat-text)]"}`}
               >
-                <Smile size={18} />
+                <Smile size={16} />
               </button>
               {emojiOpen && (
-                <div className="absolute bottom-full left-0 z-30 mb-2 w-72 rounded-2xl border border-slate-200 bg-white p-3 shadow-xl dark:border-slate-700 dark:bg-slate-800">
+                <div className="absolute bottom-full left-0 z-30 mb-2 w-72 rounded-xl border border-[var(--chat-border)] bg-[var(--chat-surface)] p-3 shadow-2xl">
                   <div className="max-h-60 space-y-2.5 overflow-y-auto">
                     {EMOJI_GROUPS.map(group => (
                       <div key={group.label}>
-                        <p className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">{group.label}</p>
+                        <p className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--chat-muted)]">{group.label}</p>
                         <div className="grid grid-cols-6 gap-1">
                           {group.emojis.map(emoji => (
                             <button
                               key={emoji}
                               type="button"
                               onClick={() => insertEmoji(emoji)}
-                              className="flex h-8 w-8 items-center justify-center rounded-lg text-lg transition hover:bg-slate-100 dark:hover:bg-slate-700"
+                              className="flex h-8 w-8 items-center justify-center rounded-lg text-lg transition hover:bg-[var(--chat-subtle-strong)]"
                             >
                               {emoji}
                             </button>
@@ -936,56 +870,56 @@ export default function ChatComposer({
             <button
               type="button"
               aria-label="Mention someone"
-              title="Mention a teammate (@)"
+              title="Mention someone (@)"
               onMouseDown={e => { e.preventDefault(); triggerAtButton(); }}
-              className="rounded-lg p-1.5 text-slate-500 transition hover:bg-slate-200/70 hover:text-cyan-700 dark:hover:bg-slate-700 dark:hover:text-cyan-300"
+              className="rounded p-1.5 text-[var(--chat-muted)] transition hover:bg-[var(--chat-subtle)] hover:text-[var(--chat-text)]"
             >
-              <AtSign size={17} />
+              <AtSign size={16} />
             </button>
 
             <button
               type="button"
-              aria-label={recording ? "Stop recording voice note" : "Record voice note"}
-              title={recording ? "Stop & attach voice note" : "Record voice note"}
+              aria-label={recording ? "Stop recording voice note" : "Record audio clip"}
+              title={recording ? "Stop & attach audio clip" : "Record audio clip"}
               disabled={!filesEnabled || uploading !== null || sending}
               onClick={() => void toggleRecording()}
-              className={`flex items-center gap-1.5 rounded-lg p-1.5 transition disabled:opacity-30 ${
+              className={`flex items-center gap-1.5 rounded p-1.5 transition disabled:opacity-30 ${
                 recording
-                  ? "bg-red-50 px-2.5 text-xs font-medium text-red-600 dark:bg-red-950/70 dark:text-red-300"
-                  : "text-slate-500 hover:bg-slate-200/70 hover:text-cyan-700 dark:hover:bg-slate-700"
+                  ? "bg-red-500/20 px-2 text-xs font-medium text-red-400"
+                  : "text-[var(--chat-muted)] hover:bg-[var(--chat-subtle)] hover:text-[var(--chat-text)]"
               }`}
             >
               {recording ? (
                 <>
                   <span className="h-2 w-2 animate-pulse rounded-full bg-red-500" />
                   <span>{formatDuration(recordSeconds)}</span>
-                  <Square size={12} className="fill-current" />
+                  <Square size={11} className="fill-current" />
                 </>
               ) : (
-                <Mic size={17} />
+                <Mic size={16} />
               )}
             </button>
 
-            {uploading !== null ? (
-              <div className="ml-2 flex items-center gap-1.5 text-xs text-cyan-700 dark:text-cyan-300">
+            {uploading !== null && (
+              <div className="ml-2 flex items-center gap-1.5 text-xs text-[var(--chat-link)]">
                 <Loader2 size={13} className="animate-spin shrink-0" />
-                <span className="max-w-[170px] truncate">Uploading {uploading.name}… {uploading.progress}%</span>
+                <span className="max-w-[180px] truncate">Uploading {uploading.name}… {uploading.progress}%</span>
               </div>
-            ) : !recording ? (
-              <span className="ml-2 hidden truncate text-[11px] text-slate-400 sm:inline">
-                Shift + Enter for new line
-              </span>
-            ) : null}
+            )}
           </div>
 
           <button
             type="button"
             aria-label="Send message"
             onClick={() => void submit()}
-            disabled={sending || uploading !== null || recording || (!hasText && !attachments.length)}
-            className="flex h-9 w-9 items-center justify-center rounded-xl bg-cyan-700 text-white shadow-xs transition hover:bg-cyan-800 active:scale-95 disabled:opacity-35"
+            disabled={!canSend}
+            className={`flex h-7 items-center justify-center rounded px-2.5 transition ${
+              canSend
+                ? "bg-[var(--chat-accent)] text-white hover:bg-[var(--chat-accent-hover)]"
+                : "text-[var(--chat-disabled)] disabled:cursor-not-allowed"
+            }`}
           >
-            {sending ? <Loader2 size={16} className="animate-spin" /> : <Send size={16} />}
+            {sending ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />}
           </button>
         </div>
       </div>
