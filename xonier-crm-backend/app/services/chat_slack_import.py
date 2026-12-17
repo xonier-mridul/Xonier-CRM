@@ -21,7 +21,11 @@ from bson import ObjectId
 from motor.motor_asyncio import AsyncIOMotorGridFSBucket
 from pymongo import ReturnDocument
 
-from app.services.chat_policy import dm_key, now
+from app.services.chat_policy import now
+
+
+def dm_key(member_ids: list[str]) -> str:
+    return ":".join(sorted(set(member_ids)))
 from app.services.chat_storage import BLOCKED_EXTENSIONS, EXTENSION_MIME_MAP, GRIDFS_BUCKET
 from app.utils.custom_exception import AppException
 
