@@ -1,6 +1,6 @@
 import axios from "axios";
 import api from "@/src/lib/axios";
-import type { Attachment, Capabilities, ChatCall, ChatMessage, ChatReminder, ChatUser, Conversation, GlobalSearchResult, JoinCall, SharedFile, SlackImportSummary, SlackPreviewResult, UserStatus } from "@/src/types/chat";
+import type { Attachment, Capabilities, ChatCall, ChatMessage, ChatReminder, ChatUser, Conversation, GlobalSearchResult, JoinCall, SharedFile, UserStatus } from "@/src/types/chat";
 
 interface Envelope<T> { data: T }
 const unwrap = <T>(response: { data: Envelope<T> }): T => response.data.data;
@@ -28,10 +28,6 @@ export const chatApi = {
     api.delete(`/chat/reminders/${encodeURIComponent(rid)}`),
   globalSearch: (q: string, scope: "all" | "messages" | "files" | "conversations" = "all") =>
     api.get<Envelope<GlobalSearchResult>>("/chat/search", { params: { q, scope } }).then(unwrap),
-  slackPreview: (token: string) =>
-    api.post<Envelope<SlackPreviewResult>>("/chat/slack/preview", { token }).then(unwrap),
-  slackImport: (payload: { token: string; channelIds: string[]; includeFiles?: boolean; maxMessagesPerChannel?: number }) =>
-    api.post<Envelope<SlackImportSummary>>("/chat/slack/import", payload, { timeout: 180000 }).then(unwrap),
   joinChannel: (cid: string) => api.post<Envelope<Conversation>>(`${path(cid)}/join`).then(unwrap),
   addMembers: (cid: string, userIds: string[]) => api.post<Envelope<Conversation>>(`${path(cid)}/members`, { userIds }).then(unwrap),
   removeMember: (cid: string, uid: string) => api.delete(`${path(cid)}/members/${uid}`),

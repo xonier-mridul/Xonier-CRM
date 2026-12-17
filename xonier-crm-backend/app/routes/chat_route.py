@@ -7,9 +7,8 @@ from fastapi import APIRouter, Depends, File, Query, Request, UploadFile, WebSoc
 from app.core.chat_runtime import Socket, chat_runtime
 from app.core.config import get_setting
 from app.schemas.chat_schema import (CallCreate, ConversationCreate, ConversationUpdate, FileUpload, MemberAdd,
-    MessageCreate, MessageEdit, Reaction, ReadPosition, ReminderCreate, ReminderUpdate, SlackImportRequest,
-    SlackPreviewRequest, UserStatusUpdate)
-from app.services import chat_calls, chat_slack_import, chat_storage
+    MessageCreate, MessageEdit, Reaction, ReadPosition, ReminderCreate, ReminderUpdate, UserStatusUpdate)
+from app.services import chat_calls, chat_storage
 from app.services.chat_auth import actor, authenticate
 from app.services.chat_policy import oid, public
 from app.services.chat_service import ChatService
@@ -94,24 +93,6 @@ async def global_search(
 ):
     await chat_runtime.limit(svc.actor, "search", 120)
     return successResponse(data=await svc.global_search(q, scope))
-
-
-@router.post("/slack/preview")
-async def slack_preview(command: SlackPreviewRequest, svc=Depends(service)):
-    await chat_runtime.limit(svc.actor, "slack_import", 20)
-    return successResponse(data=await chat_slack_import.preview_slack_workspace(svc, command.token))
-
-
-@router.post("/slack/import")
-async def slack_import(command: SlackImportRequest, svc=Depends(service)):
-    await chat_runtime.limit(svc.actor, "slack_import", 10)
-    return successResponse(data=await chat_slack_import.import_slack_channels(
-        svc,
-        command.token,
-        command.channelIds,
-        include_files=command.includeFiles,
-        max_messages_per_channel=command.maxMessagesPerChannel,
-    ))
 
 
 @router.get("/channels/discover")

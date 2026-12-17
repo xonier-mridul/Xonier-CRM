@@ -13,7 +13,6 @@ import {
   ChevronRight,
   Clock,
   Download,
-  DownloadCloud,
   ExternalLink,
   Eye,
   FileText,
@@ -58,7 +57,6 @@ import { loadChatPrefs, saveChatPrefs, type ChatPrefs } from "./chatPrefs";
 import { resolveAvatarUrl } from "@/src/services/auth.service";
 import FilePreviewModal from "./FilePreviewModal";
 import GlobalSearchModal from "./GlobalSearchModal";
-import SlackImportModal from "./SlackImportModal";
 
 const AVATAR_COLORS = [
   "bg-[#4A154B] text-white",
@@ -877,7 +875,6 @@ export default function ChatWorkspace() {
   const [statusOpen, setStatusOpen] = useState(false);
   const [remindersOpen, setRemindersOpen] = useState(false);
   const [globalSearchOpen, setGlobalSearchOpen] = useState(false);
-  const [slackImportOpen, setSlackImportOpen] = useState(false);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -1143,6 +1140,15 @@ export default function ChatWorkspace() {
                   }`}
               />
             </button>
+            <button
+              type="button"
+              aria-label="Test desktop notification"
+              title={notificationPermission === "granted" ? "Send test OS notification" : "Enable desktop notifications"}
+              onClick={() => void enableDesktopNotifications()}
+              className={`rounded p-1.5 hover:bg-[var(--chat-subtle-strong)] hover:text-[var(--chat-heading)] cursor-pointer ${notificationPermission === "granted" ? "text-[var(--chat-link)]" : "text-[var(--chat-secondary)]"}`}
+            >
+              <Bell size={15} />
+            </button>
             <button type="button" aria-label={prefs.soundEnabled ? "Mute notification sounds" : "Enable notification sounds"} title={prefs.soundEnabled ? "Sounds on" : "Sounds off"} onClick={toggleSound} className="rounded p-1.5 text-[var(--chat-secondary)] hover:bg-[var(--chat-subtle-strong)] hover:text-[var(--chat-heading)]">
               {prefs.soundEnabled ? <Volume2 size={15} /> : <VolumeX size={15} />}
             </button>
@@ -1166,6 +1172,11 @@ export default function ChatWorkspace() {
               </span>
               <span className="shrink-0 rounded bg-[var(--chat-accent)] px-1.5 py-0.5 text-[10px] font-bold text-white">Allow</span>
             </button>
+          )}
+          {notificationPermission === "denied" && (
+            <div className="rounded-lg border border-[#E06C75]/30 bg-red-500/10 px-2.5 py-2 text-[11px] text-[#E06C75]">
+              Desktop alerts are blocked in browser. Click the lock icon in the URL bar → Allow Notifications.
+            </div>
           )}
 
           <div className="flex items-center gap-1.5 rounded-md border border-[var(--chat-border)] bg-[var(--chat-surface)] px-2.5 focus-within:border-[var(--chat-border-strong)]">
@@ -1269,26 +1280,15 @@ export default function ChatWorkspace() {
           )}
         </div>
 
-        {/* Footer: Import from Slack + Browse Channels */}
-        <div className="border-t border-[var(--chat-border)]">
-          <button
-            type="button"
-            disabled={!capabilities?.ready}
-            onClick={() => setSlackImportOpen(true)}
-            className="flex w-full items-center gap-2 px-3.5 py-2 text-[13px] text-[var(--chat-secondary)] transition hover:bg-[var(--chat-subtle)] hover:text-[var(--chat-heading)] disabled:opacity-30 cursor-pointer"
-          >
-            <DownloadCloud size={15} className="text-[var(--chat-link)]" />
-            <span>Import from Slack</span>
-          </button>
-          <button
-            disabled={!capabilities?.ready}
-            onClick={() => void chatApi.discover().then(setDiscover).catch(err => toast.error(chatError(err)))}
-            className="flex w-full items-center gap-2 border-t border-[var(--chat-border-soft)] px-3.5 py-2 text-[13px] text-[var(--chat-secondary)] transition hover:bg-[var(--chat-subtle)] hover:text-[var(--chat-heading)] disabled:opacity-30 cursor-pointer"
-          >
-            <Hash size={15} />
-            <span>Browse company channels</span>
-          </button>
-        </div>
+        {/* Footer Browse Channels */}
+        <button
+          disabled={!capabilities?.ready}
+          onClick={() => void chatApi.discover().then(setDiscover).catch(err => toast.error(chatError(err)))}
+          className="flex items-center gap-2 border-t border-[var(--chat-border)] px-3.5 py-2.5 text-[13px] text-[var(--chat-secondary)] transition hover:bg-[var(--chat-subtle)] hover:text-[var(--chat-heading)] disabled:opacity-30 cursor-pointer"
+        >
+          <Hash size={15} />
+          <span>Browse company channels</span>
+        </button>
       </aside>
 
       {/* Main Conversation Canvas */}
@@ -1338,13 +1338,6 @@ export default function ChatWorkspace() {
             setQuery("");
           }}
           onClose={() => setGlobalSearchOpen(false)}
-        />
-      )}
-
-      {slackImportOpen && (
-        <SlackImportModal
-          onImported={refresh}
-          onClose={() => setSlackImportOpen(false)}
         />
       )}
 

@@ -81,17 +81,18 @@ export function showDesktopNotification(
   body: string,
   onClick?: () => void,
   options?: { requireInteraction?: boolean; tag?: string; silent?: boolean },
-) {
-  if (typeof window === "undefined" || !("Notification" in window)) return;
-  if (Notification.permission !== "granted") return;
+): boolean {
+  if (typeof window === "undefined" || !("Notification" in window)) return false;
+  if (Notification.permission !== "granted") return false;
   try {
+    // Use a unique tag per notification so Chrome/macOS always pops a fresh OS banner
+    const uniqueTag = options?.tag ? `${options.tag}-${Date.now()}` : `trakeroo-${Date.now()}`;
     const n = new Notification(title, {
       body,
-      icon: "/favicon.ico",
-      badge: "/favicon.ico",
+      icon: "/images/trakeroo.png",
       silent: options?.silent ?? false,
       requireInteraction: options?.requireInteraction ?? false,
-      tag: options?.tag,
+      tag: uniqueTag,
     });
     n.onclick = () => {
       window.focus();
@@ -101,8 +102,9 @@ export function showDesktopNotification(
     if (!options?.requireInteraction) {
       setTimeout(() => n.close(), 8000);
     }
+    return true;
   } catch {
-    /* ignore */
+    return false;
   }
 }
 

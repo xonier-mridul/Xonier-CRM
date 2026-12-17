@@ -67,12 +67,29 @@ function ChatSession({ children }: { children: React.ReactNode }) {
     const res = await requestDesktopNotificationPermission();
     setNotificationPermission(res);
     if (res === "granted") {
-      toast.success("Desktop notifications enabled! You'll get alerts even in the background.");
-      showDesktopNotification("Trakeroo Team Chat", "Desktop notifications are active — you won't miss messages or reminders.");
+      const fired = showDesktopNotification(
+        "Trakeroo Team Chat",
+        "Desktop notifications are active! You will see alerts here even when using other apps.",
+        undefined,
+        { requireInteraction: false, silent: false },
+      );
+      if (fired) {
+        toast.success("Test OS notification sent! If you didn't see a banner at top-right, enable Chrome notifications in macOS/Windows System Settings.");
+      }
     } else if (res === "denied") {
-      toast.error("Notifications are blocked in your browser settings. Please allow them from the address bar lock icon.");
+      toast.error("Browser notifications are blocked. Click the lock/tune icon in your browser address bar → Notifications → Allow.");
+    } else if (res === "unsupported") {
+      toast.error("Desktop notifications require HTTPS (or localhost) in this browser.");
     }
     return res;
+  }, []);
+
+  // Keep permission state synced when user changes it in browser settings
+  useEffect(() => {
+    if (typeof window === "undefined" || !("Notification" in window)) return;
+    const syncPerm = () => setNotificationPermission(Notification.permission);
+    window.addEventListener("focus", syncPerm);
+    return () => window.removeEventListener("focus", syncPerm);
   }, []);
   const [connection, setConnection] = useState<ChatContextValue["connection"]>("offline");
   const [error, setError] = useState("");
@@ -187,23 +204,18 @@ function ChatSession({ children }: { children: React.ReactNode }) {
                 document.hasFocus() &&
                 window.location.pathname.startsWith("/communication") &&
                 new URLSearchParams(window.location.search).get("conversation") === event.conversationId;
-              if (!isMuted && !isViewingSame) {
-                if (prefs.soundEnabled) playNotificationChime();
-                const isBackgroundOrUnfocused =
-                  typeof document !== "undefined" &&
-                  (document.visibilityState !== "visible" || !document.hasFocus() || !window.location.pathname.startsWith("/communication"));
-                if (isBackgroundOrUnfocused) {
-                  showDesktopNotification(
-                    msg.senderName || "New message",
-                    msg.text || (msg.attachments?.length ? `📎 Shared ${msg.attachments.length} file(s)` : "New message"),
-                    () => {
-                      if (event.conversationId) {
-                        window.location.href = `/communication?conversation=${encodeURIComponent(event.conversationId)}`;
-                      }
-                    },
-                    { tag: `chat-msg-${event.conversationId || msg.id}`, silent: !prefs.soundEnabled },
-                  );
-                }
+              if (!isMuted) {
+                if (prefs.soundEnabled && !isViewingSame) playNotificationChime();
+                showDesktopNotification(
+                  msg.senderName || "New message",
+                  msg.text || (msg.attachments?.length ? `📎 Shared ${msg.attachments.length} file(s)` : "New message"),
+                  () => {
+                    if (event.conversationId) {
+                      window.location.href = `/communication?conversation=${encodeURIComponent(event.conversationId)}`;
+                    }
+                  },
+                  { tag: `chat-msg-${event.conversationId || msg.id}`, silent: !prefs.soundEnabled },
+                );
               }
             }
           }

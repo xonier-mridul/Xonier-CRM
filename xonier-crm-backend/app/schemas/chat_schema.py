@@ -88,14 +88,3 @@ class ReminderUpdate(Command):
     status: Literal["pending", "completed", "dismissed"] | None = None
     remindAt: datetime | None = None
     note: str | None = Field(default=None, max_length=280)
-
-
-class SlackPreviewRequest(Command):
-    token: str = Field(min_length=10, max_length=300)
-
-
-class SlackImportRequest(Command):
-    token: str = Field(min_length=10, max_length=300)
-    channelIds: list[str] = Field(min_length=1, max_length=50)
-    includeFiles: bool = True
-    maxMessagesPerChannel: int = Field(default=500, ge=10, le=2000)

@@ -89,29 +89,6 @@ export interface GlobalSearchResult {
   messages: (ChatMessage & { conversationName: string; conversationKind: Conversation["kind"] })[];
   files: (SharedFile & { conversationId: string; conversationName: string })[];
 }
-export interface SlackChannelPreview {
-  id: string;
-  name: string;
-  kind: "channel" | "group" | "dm";
-  isPrivate: boolean;
-  isArchived: boolean;
-  numMembers: number;
-  topic: string;
-  alreadyImported: boolean;
-}
-export interface SlackPreviewResult {
-  workspace: { team: string; user: string; teamId: string };
-  userStats: { totalSlackUsers: number; matchedCrmUsers: number };
-  channels: SlackChannelPreview[];
-}
-export interface SlackImportSummary {
-  importedChannels: number;
-  importedMessages: number;
-  importedReplies: number;
-  importedFiles: number;
-  skippedDuplicates: number;
-  errors: string[];
-}
 export function conversationName(c: Conversation, uid: string) {
   if (c.kind !== "dm") return c.name;
   const other = c.memberIds.find(id => id !== uid);
