@@ -2,6 +2,7 @@
 from fastapi import Request, UploadFile
 from app.utils.custom_exception import AppException
 from app.services.company_service import CompanyService
+from app.services.company_data_service import CompanyDataService
 from app.utils.custom_response import successResponse
 from app.schemas.company_schema import (
     CompanyCreateSchema,
@@ -10,6 +11,7 @@ from app.schemas.company_schema import (
     CompanyFilterSchema,
     VerifyCompanyOtpSchema,
     ResendOtpSchema,
+    CompanyDataDeleteSchema,
 )
 from app.core.enums import COMPANY_STATUS
 
@@ -23,6 +25,7 @@ def _extract_meta(request: Request) -> tuple[str, str]:
 class CompanyController:
     def __init__(self):
         self.service = CompanyService()
+        self.data_service = CompanyDataService()
 
     async def create(self, request: Request, payload: CompanyCreateSchema):
         try:
@@ -214,6 +217,43 @@ class CompanyController:
         try:
             result = await self.service.get_stats(actor=request.state.user)
             return successResponse(200, "Stats fetched successfully", result)
+        except AppException:
+            raise
+        except Exception as e:
+            raise AppException(500, f"Internal server error: {e}")
+
+    async def export_company_data(self, request: Request, export_format: str = "json"):
+        try:
+            ip, ua = _extract_meta(request)
+            company = getattr(request.state, "company", None)
+            return await self.data_service.export_company_data(
+                company=company,
+                actor=request.state.user,
+                export_format=export_format,
+                ip_address=ip,
+                user_agent=ua,
+            )
+        except AppException:
+            raise
+        except Exception as e:
+            raise AppException(500, f"Internal server error: {e}")
+
+    async def delete_company_data(self, request: Request, payload: CompanyDataDeleteSchema):
+        try:
+            ip, ua = _extract_meta(request)
+            company = getattr(request.state, "company", None)
+            result = await self.data_service.delete_company_data(
+                company=company,
+                actor=request.state.user,
+                confirm=payload.confirm,
+                confirm_phrase=payload.confirmPhrase,
+                dry_run=payload.dryRun,
+                delete_company_record=payload.deleteCompanyRecord,
+                ip_address=ip,
+                user_agent=ua,
+            )
+            msg = "Dry-run completed" if payload.dryRun else "Company data permanently deleted"
+            return successResponse(200, msg, result)
         except AppException:
             raise
         except Exception as e:

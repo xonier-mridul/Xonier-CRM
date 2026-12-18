@@ -311,3 +311,12 @@ class VerifyCompanyOtpSchema(BaseModel):
 
 class ResendOtpSchema(BaseModel):
     userId: str
+
+
+class CompanyDataDeleteSchema(BaseModel):
+    confirm: bool = False
+    confirmPhrase: str = ""
+    dryRun: bool = False
+    deleteCompanyRecord: bool = True
+
+    model_config = {"extra": "forbid"}

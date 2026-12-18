@@ -11,6 +11,7 @@ from app.schemas.company_schema import (
     ResendOtpSchema,
     CompanyUserFilterSchema,
     CompanySettingsUpdateSchema,
+    CompanyDataDeleteSchema,
 )
 from app.core.enums import COMPANY_STATUS, COUNTRY_CODE, NUMBER_OF_EMPLOYEES
 from app.core.dependencies import Dependencies
@@ -78,6 +79,37 @@ async def upload_company_logo(request: Request, file: UploadFile = File(...)):
 async def get_company_logo(request: Request):
     stream, content_type = await controller.get_company_logo(request=request)
     return StreamingResponse(stream, media_type=content_type, headers={"Cache-Control": "private, max-age=300"})
+
+
+@router.get(
+    "/me/export",
+    dependencies=[
+        Depends(dependencies.authorized),
+        Depends(dependencies.company_active),
+        Depends(dependencies.company_context),
+        Depends(dependencies.onlyForCompanyAdmin),
+    ],
+)
+async def export_company_data(request: Request, format: str = Query("json", pattern="^(json|csv)$")):
+    zip_buffer, filename, _ = await controller.export_company_data(request=request, export_format=format)
+    return StreamingResponse(
+        zip_buffer,
+        media_type="application/zip",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@router.delete(
+    "/me/data",
+    dependencies=[
+        Depends(dependencies.authorized),
+        Depends(dependencies.company_active),
+        Depends(dependencies.company_context),
+        Depends(dependencies.onlyForCompanyAdmin),
+    ],
+)
+async def delete_company_data(request: Request, payload: CompanyDataDeleteSchema):
+    return await controller.delete_company_data(request=request, payload=payload)
 
 
 @router.get("/", dependencies=admin_only)
