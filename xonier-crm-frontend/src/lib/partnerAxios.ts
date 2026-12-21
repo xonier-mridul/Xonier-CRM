@@ -7,8 +7,23 @@ export const getPartnerAccessToken = (): string | null => {
   return localStorage.getItem(PARTNER_TOKEN_KEY);
 };
 
+// Browser-local keys written by the removed demo panels. They are shared by every
+// partner using the same browser, so they are purged whenever the partner
+// session changes.
+const LEGACY_PARTNER_CACHE_KEYS = [
+  "hrjee_referral_demo_leads",
+  "hrjee_referral_lead_draft",
+];
+
+export const clearLegacyPartnerCache = () => {
+  if (typeof window === "undefined") return;
+  LEGACY_PARTNER_CACHE_KEYS.forEach((key) => localStorage.removeItem(key));
+};
+
 export const setPartnerAccessToken = (token: string | null) => {
   if (typeof window === "undefined") return;
+  // A different partner (or logout) must never inherit the previous session's cache.
+  clearLegacyPartnerCache();
   if (token) {
     localStorage.setItem(PARTNER_TOKEN_KEY, token);
   } else {
