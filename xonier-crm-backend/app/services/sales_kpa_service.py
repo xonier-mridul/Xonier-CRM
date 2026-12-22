@@ -504,17 +504,19 @@ async def _collect_agent_actuals(
     seen_sessions: set[ObjectId] = set()
     seen_buckets: set[tuple] = set()
 
-    # 1) Call logs from ActivityModel
+    # 1) Call logs from ActivityModel (match DBRef / ObjectId / string userId via Python _ref_oid)
     call_types = {"$or": [
         {"action": "call_made"},
         {"action": "updated", "metadata.connectStatus": {"$exists": True, "$ne": None}},
     ]}
+    date_filter = {"$or": [
+        {"createdAt": {"$lt": end_utc + timedelta(days=1), "$gte": start_utc - timedelta(days=2)}},
+        {"metadata.callCompletedAt": {"$exists": True}},
+    ]}
     act_query = {
         "companyId": company_oid,
         "entityType": "lead",
-        "userId": {"$in": list(agent_oids)},
-        "createdAt": bounds,
-        **call_types,
+        "$and": [call_types, date_filter],
     }
     async for row in _collection(ActivityModel).find(
         act_query, {"entityId": 1, "userId": 1, "metadata": 1, "createdAt": 1}
@@ -523,12 +525,14 @@ async def _collect_agent_actuals(
         if not owner or owner not in agent_oids:
             continue
         meta = row.get("metadata") or {}
+        at = _utc(meta.get("callCompletedAt")) or _utc(row.get("createdAt"))
+        if not at or not (start_utc <= at < end_utc):
+            continue
         sess = _ref_oid(meta.get("callSessionId"))
         if sess:
             if sess in seen_sessions:
                 continue
             seen_sessions.add(sess)
-        at = _utc(meta.get("callCompletedAt")) or _utc(row.get("createdAt"))
         lid = _ref_oid(row.get("entityId"))
         if at and lid:
             seen_buckets.add((lid, owner, int(at.timestamp() // 90)))
@@ -552,7 +556,6 @@ async def _collect_agent_actuals(
     # 2) Click-to-call / mobile dialer sessions from CallSessionModel
     cs_query = {
         "companyId": company_oid,
-        "agentId": {"$in": list(agent_oids)},
         "$and": [
             {"$or": [{"status": {"$in": ["ended", "dialing"]}}, {"disposition": {"$ne": None}}]},
             {"$or": [{"endedAt": bounds}, {"dialedAt": bounds}, {"requestedAt": bounds}]},
@@ -568,6 +571,8 @@ async def _collect_agent_actuals(
         if not owner or owner not in agent_oids:
             continue
         at = _utc(cs.get("endedAt")) or _utc(cs.get("dialedAt")) or _utc(cs.get("requestedAt"))
+        if not at or not (start_utc <= at < end_utc):
+            continue
         lid = _ref_oid(cs.get("leadId"))
         if at and lid:
             b = int(at.timestamp() // 90)
@@ -593,7 +598,7 @@ async def _collect_agent_actuals(
 
     # 3) Completed Follow-ups (NextActionModel) + Scheduled Meetings (CalenderEventModel)
     async for na in _collection(NextActionModel).find(
-        {"companyId": company_oid, "ownerId": {"$in": list(agent_oids)}, "completedAt": bounds},
+        {"companyId": company_oid, "completedAt": bounds},
         {"ownerId": 1},
     ):
         owner = _ref_oid(na.get("ownerId"))
@@ -601,7 +606,7 @@ async def _collect_agent_actuals(
             actuals[str(owner)]["followUps"] += 1
 
     async for ev in _collection(CalenderEventModel).find(
-        {"companyId": company_oid, "createdBy": {"$in": list(agent_oids)}, "createdAt": bounds, "deletedAt": None},
+        {"companyId": company_oid, "createdAt": bounds, "deletedAt": None},
         {"createdBy": 1},
     ):
         owner = _ref_oid(ev.get("createdBy"))
@@ -655,7 +660,6 @@ async def _collect_monthly_kra_actuals(
     async for na in _collection(NextActionModel).find(
         {
             "companyId": company_oid,
-            "ownerId": {"$in": list(agent_oids)},
             "kind": "demo",
             "demoOutcome": "conducted",
             "completedAt": bounds,
@@ -670,7 +674,6 @@ async def _collect_monthly_kra_actuals(
     async for act in _collection(ActivityModel).find(
         {
             "companyId": company_oid,
-            "userId": {"$in": list(agent_oids)},
             "metadata.reportEvent": "proposal_shared",
             "createdAt": bounds,
         },

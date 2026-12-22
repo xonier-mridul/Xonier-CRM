@@ -2,7 +2,7 @@ import unittest
 from datetime import date, datetime, timezone
 from unittest.mock import AsyncMock, Mock, patch
 
-from bson import ObjectId
+from bson import DBRef, ObjectId
 
 from app.services import sales_kpa_service as kpa
 
@@ -123,6 +123,53 @@ class SalesKpaTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(scored["status"], "needs_push")
         self.assertEqual(scored["pillars"]["revenue"]["remaining"], 250000)
         self.assertIn("INR 250,000 revenue short", scored["gaps"][0])
+
+    async def test_collect_agent_actuals_matches_dbref_and_string_user_ids(self):
+        company, agent, lead = ObjectId(), ObjectId(), ObjectId()
+        start = datetime(2026, 12, 1, 0, 0, tzinfo=timezone.utc)
+        end = datetime(2026, 12, 23, 0, 0, tzinfo=timezone.utc)
+
+        act_col = Mock()
+        act_col.find.return_value = _Cursor([
+            {
+                "entityId": DBRef("leads", lead),
+                "userId": DBRef("users", agent),
+                "action": "call_made",
+                "metadata": {"connectStatus": "connected", "callDuration": 180},
+                "createdAt": datetime(2026, 12, 15, 10, 0, tzinfo=timezone.utc),
+            }
+        ])
+        cs_col = Mock()
+        cs_col.find.return_value = _Cursor([
+            {
+                "_id": ObjectId(),
+                "agentId": str(agent),
+                "leadId": lead,
+                "disposition": "connected",
+                "durationSec": 90,
+                "endedAt": datetime(2026, 12, 16, 10, 0, tzinfo=timezone.utc),
+            }
+        ])
+        na_col = Mock()
+        na_col.find.return_value = _Cursor([{"ownerId": DBRef("users", agent)}])
+        ev_col = Mock()
+        ev_col.find.return_value = _Cursor([{"createdBy": DBRef("users", agent)}])
+
+        cols = {
+            kpa.ActivityModel: act_col,
+            kpa.CallSessionModel: cs_col,
+            kpa.NextActionModel: na_col,
+            kpa.CalenderEventModel: ev_col,
+        }
+        with patch.object(kpa, "_collection", side_effect=cols.__getitem__):
+            actuals = await kpa._collect_agent_actuals(company, {agent}, start, end)
+
+        c = actuals[str(agent)]
+        self.assertEqual(c["calls"], 2)
+        self.assertEqual(c["connectedCalls"], 2)
+        self.assertEqual(c["talkTimeSeconds"], 270)
+        self.assertEqual(c["meaningfulCalls"], 1)
+        self.assertEqual(c["followUps"], 2)
 
 
 if __name__ == "__main__":
