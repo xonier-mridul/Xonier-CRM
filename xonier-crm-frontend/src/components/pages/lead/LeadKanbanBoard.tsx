@@ -7,6 +7,7 @@ import { PERMISSIONS, SALES_STATUS } from "@/src/constants/enum";
 import { MdDeleteOutline, MdOutlineEdit } from "react-icons/md";
 import { FaRegEye, FaWhatsapp } from "react-icons/fa";
 import { FiPhoneCall } from "react-icons/fi";
+import { CallSummaryBadge } from "@/src/components/common/CallSummaryBadge";
 import { IoMailOutline } from "react-icons/io5";
 import Link from "next/link";
 import StatusBadge from "@/src/components/common/Status";
@@ -481,9 +482,14 @@ const LeadKanbanBoard: React.FC<LeadKanbanBoardProps> = ({
                       </div>
                     </div>
 
-                    <div className="text-xs text-slate-500 dark:text-slate-400 mb-3 truncate">
+                    <div className="text-xs text-slate-500 dark:text-slate-400 mb-2 truncate">
                       {lead.email}
                     </div>
+                    {lead.callSummary && lead.callSummary.totalCalls > 0 && (
+                      <div className="mb-2.5">
+                        <CallSummaryBadge summary={lead.callSummary} compact />
+                      </div>
+                    )}
 
                     <div className="mb-3 flex items-center gap-2" aria-label="Contact actions">
                       {hasPermission(PERMISSIONS.emailProspects) && (lead.email ? (

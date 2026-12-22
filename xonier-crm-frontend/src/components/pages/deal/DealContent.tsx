@@ -23,6 +23,7 @@ import { useDealStages } from "@/src/hooks/useLeadStatuses";
 import LeadStatusConfiguration from "../lead/LeadStatusConfiguration";
 import DealAttentionQueue from "./DealAttentionQueue";
 import StageAutomationRules from "./StageAutomationRules";
+import { CallSummaryBadge } from "@/src/components/common/CallSummaryBadge";
 import DealKanbanBoard from "./DealKanbanBoard";
 import { HiOutlineMenuAlt2, HiOutlineViewBoards } from "react-icons/hi";
 import { formatDate } from "@/src/app/utils/date.utils";
@@ -781,6 +782,11 @@ useEffect(() => {
                           </td>
                           <td className="px-4 py-3.5 ">
                             <h4 className="capitalize font-semibold text-[13px] text-slate-700 dark:text-slate-200 group-hover:text-cyan-600 transition-colors">{item.dealName}</h4>
+                            {item.callSummary && (
+                              <div className="mt-1">
+                                <CallSummaryBadge summary={item.callSummary} compact />
+                              </div>
+                            )}
                           </td>
                           <td className="px-4 py-3.5">
                             <span
@@ -985,6 +991,11 @@ useEffect(() => {
                           </td>
                           <td className="px-4 py-3.5 bg-slate-50/50 dark:bg-slate-800/30">
                             <h4 className="capitalize font-semibold text-[13px] text-slate-700 dark:text-slate-200 group-hover:text-cyan-600 transition-colors">{item.dealName}</h4>
+                            {item.callSummary && (
+                              <div className="mt-1">
+                                <CallSummaryBadge summary={item.callSummary} compact />
+                              </div>
+                            )}
                           </td>
                           <td className="px-4 py-3.5">
                             <span
@@ -1189,6 +1200,11 @@ useEffect(() => {
                           </td>
                           <td className="px-4 py-3.5 bg-slate-50/50 dark:bg-slate-800/30">
                             <h4 className="capitalize font-semibold text-[13px] text-slate-700 dark:text-slate-200 group-hover:text-cyan-600 transition-colors">{item.dealName}</h4>
+                            {item.callSummary && (
+                              <div className="mt-1">
+                                <CallSummaryBadge summary={item.callSummary} compact />
+                              </div>
+                            )}
                           </td>
                           <td className="px-4 py-3.5">
                             <span

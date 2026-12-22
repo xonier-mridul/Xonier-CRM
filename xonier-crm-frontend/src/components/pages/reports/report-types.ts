@@ -128,17 +128,63 @@ export type ReportScope = {
   currency: string;
   campaignAvailable: boolean;
 };
+export type CallWindowStats = {
+  calls: number;
+  connectedCalls: number;
+  talkTimeSeconds: number;
+  zeroDurationCalls: number;
+  meaningfulCalls: number;
+};
+
+export type CallProductivityFlag = "low_talk" | "healthy" | "moderate" | "no_calls";
+
+export type CallSelectedStats = CallWindowStats & {
+  verifiedTalkCalls: number;
+  shortCalls: number;
+  longestCallSec: number;
+  avgDurationAllSec: number;
+  avgDurationConnectedSec: number;
+  productivityFlag: CallProductivityFlag;
+};
+
+export type AgentCallProductivity = {
+  id: string;
+  name: string;
+  departments: MemberDepartment[];
+  daily: CallWindowStats;
+  weekly: CallWindowStats;
+  monthly: CallWindowStats;
+  selected: CallSelectedStats;
+};
+
+export type CallProductivityReport = {
+  windows: {
+    daily: { start: string; end: string };
+    weekly: { start: string; end: string };
+    monthly: { start: string; end: string };
+  };
+  totals: {
+    daily: CallWindowStats;
+    weekly: CallWindowStats;
+    monthly: CallWindowStats;
+    selected: CallSelectedStats;
+  };
+  lowTalkAgentCount: number;
+  agents: AgentCallProductivity[];
+};
+
 export type Report = ReportScope & {
   totals: Metrics;
   engagement?: BreakdownItem[];
   stages?: BreakdownItem[];
   members: Member[];
   departmentSummary?: DepartmentSummary[];
+  callProductivity?: CallProductivityReport | null;
   previousPeriod?: PreviousPeriod | null;
   previousTotals?: Metrics | null;
   deltas?: Partial<Record<Metric, MetricDelta>> | null;
   trendInterval: "day" | "week" | "month";
-  trend: Array<{ date: string; calls?: number; newLeads?: number; wonDeals?: number }>;
+  trend: Array<{ date: string; calls?: number; talkTimeSeconds?: number; newLeads?: number; wonDeals?: number }>;
   forecast: Array<{ month: string; expectedClosures: number; weightedValue?: number }>;
   reasons: Partial<Record<"lostLeads" | "lostDeals" | "challenges", Reason[]>>;
   detail: ReportDetail | null;
@@ -201,6 +247,17 @@ export function formatDuration(seconds: number): string {
   const mins = Math.floor((total % 3600) / 60);
   if (hrs > 0) return mins > 0 ? `${hrs}h ${mins}m` : `${hrs}h`;
   return `${mins}m`;
+}
+
+export function formatExactDuration(seconds: number): string {
+  const total = Math.max(0, Math.round(seconds));
+  if (total === 0) return "0s";
+  const hrs = Math.floor(total / 3600);
+  const mins = Math.floor((total % 3600) / 60);
+  const secs = total % 60;
+  if (hrs > 0) return `${hrs}h ${mins}m ${secs}s`;
+  if (mins > 0) return secs > 0 ? `${mins}m ${secs}s` : `${mins}m`;
+  return `${secs}s`;
 }
 
 export function formatMoney(amount: number, currency: string) {

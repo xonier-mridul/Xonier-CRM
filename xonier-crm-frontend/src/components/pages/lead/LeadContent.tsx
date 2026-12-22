@@ -22,6 +22,7 @@ import { TeamService } from "@/src/services/team.service";
 // import { DesignationService } from "@/src/services/designation.service"; // ✅ uncommented
 import { useAdvancedFilters } from "@/src/hooks/useAdvanceFilter";
 import AdvancedFilters from "@/src/components/common/AdvanceFilter";
+import { CallSummaryBadge } from "@/src/components/common/CallSummaryBadge";
 import { Lead } from "@/src/types/leads/leads.types";
 import { Team } from "@/src/types/team/team.types";
 import Skeleton from "react-loading-skeleton";
@@ -1494,6 +1495,11 @@ const isIndeterminate =
                 );
               }}
             />
+            {item.callSummary && item.callSummary.totalCalls > 0 && (
+              <div className="mt-1">
+                <CallSummaryBadge summary={item.callSummary} compact />
+              </div>
+            )}
           </td>
           <td className="px-4 py-3.5">
             <span className="inline-flex items-center px-2.5 py-1 rounded-md text-[13px] font-medium bg-slate-100 text-slate-600 dark:bg-slate-700 dark:text-slate-300 capitalize">
@@ -1611,6 +1617,11 @@ const isIndeterminate =
                 );
               }}
             />
+            {item.callSummary && item.callSummary.totalCalls > 0 && (
+              <div className="mt-1">
+                <CallSummaryBadge summary={item.callSummary} compact />
+              </div>
+            )}
           </td>
           <td className="px-4 py-3.5">
             <span className="inline-flex items-center px-2.5 py-1 rounded-md text-[13px] font-medium bg-slate-100 text-slate-600 dark:bg-slate-700 dark:text-slate-300 capitalize">

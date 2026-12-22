@@ -1,6 +1,7 @@
 import { DEAL_PIPELINE, DEAL_STAGES, DEAL_STATUS, DEAL_TYPE, FORECAST_CATEGORY } from "@/src/constants/enum";
 import { Lead } from "../leads/leads.types";
 import { User } from "../auth/auth.types";
+import type { CallSummary } from "@/src/components/common/CallSummaryBadge";
 
 
 export interface Deal {
@@ -75,6 +76,7 @@ export interface Deal {
   createdAt: string;            
   updatedAt: string;            
   deletedAt?: string | null;
+  callSummary?: CallSummary | null;
 }
 
 export interface DealPayload {

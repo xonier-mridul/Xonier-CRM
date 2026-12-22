@@ -1100,6 +1100,18 @@ class LeadService:
                     item.setdefault("campaign", None)
             # ─────────────────────────────────────────────────────────────────
 
+            # ── Enrich each lead with call count & talk-time summary ──────────
+            try:
+                from app.services.call_summary_service import empty_call_summary, get_call_summaries_for_leads
+                call_map = await get_call_summaries_for_leads([item.get("id") for item in result["data"]])
+                for item in result["data"]:
+                    item["callSummary"] = call_map.get(str(item.get("id", "")), empty_call_summary())
+            except Exception as call_err:
+                print(f"[Call Summary Enrich Warning] {call_err}")
+                for item in result["data"]:
+                    item.setdefault("callSummary", None)
+            # ─────────────────────────────────────────────────────────────────
+
             await FastAPICache.get_backend().set(
                 key=key, value=json.dumps(result), expire=300
             )
@@ -1235,6 +1247,15 @@ class LeadService:
                 if item.get("phone"):
                     item["phone"] = encryptor.decrypt_data(item["phone"])
 
+            try:
+                from app.services.call_summary_service import empty_call_summary, get_call_summaries_for_leads
+                call_map = await get_call_summaries_for_leads([item.get("id") for item in result["data"]])
+                for item in result["data"]:
+                    item["callSummary"] = call_map.get(str(item.get("id", "")), empty_call_summary())
+            except Exception:
+                for item in result["data"]:
+                    item.setdefault("callSummary", None)
+
             return result
 
         except AppException:
@@ -1295,6 +1316,13 @@ class LeadService:
             )
             result["organization"] = serialize_organization(organization)
             result["person"] = serialize_person(person, organization)
+
+            try:
+                from app.services.call_summary_service import empty_call_summary, get_call_summaries_for_leads
+                call_map = await get_call_summaries_for_leads([result.get("id")])
+                result["callSummary"] = call_map.get(str(result.get("id", "")), empty_call_summary())
+            except Exception:
+                result["callSummary"] = None
 
             return result
 

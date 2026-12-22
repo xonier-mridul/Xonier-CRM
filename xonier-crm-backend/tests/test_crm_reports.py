@@ -455,3 +455,85 @@ class CaptureTests(unittest.IsolatedAsyncioTestCase):
     def test_capture_rejects_whitespace_only_challenge(self):
         with self.assertRaises(ValidationError):
             next_action_route.SalesChallengeInput(type="challenge", requestId=uuid4(), category="Budget", summary="  ")
+
+
+class CallProductivityTests(unittest.IsolatedAsyncioTestCase):
+    async def test_call_productivity_daily_weekly_monthly_and_low_talk_flag(self):
+        company, agent_low, agent_good, lead_id = (ObjectId() for _ in range(4))
+        zone = ZoneInfo("Asia/Kolkata")
+        now = datetime(2026, 12, 22, 10, 0, tzinfo=timezone.utc)  # Tue Dec 22, 2026 (15:30 IST)
+        today_local = date(2026, 12, 22)
+        leads = {lead_id: {"_id": lead_id, "fullName": "Acme Lead"}}
+        results = reports.ReportResults(
+            reports.ReportPeriod(date(2026, 12, 1), date(2026, 12, 31), zone, now),
+            {agent_low: "Low Talk Rep", agent_good: "Strong Rep"},
+            {agent_low, agent_good},
+            False, None, 1,
+        )
+
+        # Agent Low: 12 calls today with 0s duration -> flagged low_talk
+        low_activities = [
+            {
+                "entityId": lead_id,
+                "userId": agent_low,
+                "action": "call_made",
+                "metadata": {"connectStatus": "not_connected", "callDuration": 0},
+                "createdAt": datetime(2026, 12, 22, 6, i, tzinfo=timezone.utc),
+            }
+            for i in range(12)
+        ]
+        # Agent Good: 1 call today (1800s), 1 call yesterday Mon (1200s), 1 call earlier this month Dec 5 (900s) -> 3900s (>1h) healthy
+        good_activities = [
+            {
+                "entityId": lead_id,
+                "userId": agent_good,
+                "action": "call_made",
+                "metadata": {"connectStatus": "connected", "callDuration": 1800},
+                "createdAt": datetime(2026, 12, 22, 7, 0, tzinfo=timezone.utc),
+            },
+            {
+                "entityId": lead_id,
+                "userId": agent_good,
+                "action": "call_made",
+                "metadata": {"connectStatus": "connected", "callDuration": 1200},
+                "createdAt": datetime(2026, 12, 21, 7, 0, tzinfo=timezone.utc),
+            },
+            {
+                "entityId": lead_id,
+                "userId": agent_good,
+                "action": "call_made",
+                "metadata": {"connectStatus": "connected", "callDuration": 900},
+                "createdAt": datetime(2026, 12, 5, 7, 0, tzinfo=timezone.utc),
+            },
+        ]
+        all_activities = low_activities + good_activities
+
+        act_col = Mock()
+        act_col.find.side_effect = lambda *a, **kw: Cursor(all_activities)
+        cs_col = Mock()
+        cs_col.find.side_effect = lambda *a, **kw: Cursor([])
+        collections = {reports.ActivityModel: act_col, reports.CallSessionModel: cs_col}
+
+        with patch.object(reports, "collection", side_effect=collections.__getitem__):
+            await reports.lead_activity(company, leads, results)
+            prod = await reports.build_call_productivity(
+                company, leads, results, {"memberDepartments": {}}, today_local, zone, now
+            )
+
+        self.assertEqual(prod["lowTalkAgentCount"], 1)
+        by_id = {a["id"]: a for a in prod["agents"]}
+
+        low = by_id[str(agent_low)]
+        self.assertEqual(low["selected"]["calls"], 12)
+        self.assertEqual(low["selected"]["zeroDurationCalls"], 12)
+        self.assertEqual(low["selected"]["talkTimeSeconds"], 0)
+        self.assertEqual(low["selected"]["productivityFlag"], "low_talk")
+        self.assertEqual(low["daily"]["calls"], 12)
+
+        good = by_id[str(agent_good)]
+        self.assertEqual(good["daily"]["talkTimeSeconds"], 1800)
+        self.assertEqual(good["weekly"]["talkTimeSeconds"], 3000)
+        self.assertEqual(good["monthly"]["talkTimeSeconds"], 3900)
+        self.assertEqual(good["selected"]["meaningfulCalls"], 3)
+        self.assertEqual(good["selected"]["longestCallSec"], 1800)
+        self.assertEqual(good["selected"]["productivityFlag"], "healthy")

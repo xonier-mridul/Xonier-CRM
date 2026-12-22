@@ -5,7 +5,7 @@ import Link from "next/link";
 import {
   Activity, AlertTriangle, ArrowDownRight, ArrowRight, ArrowUpRight, BarChart3, Building2, CalendarDays,
   ChevronDown, ChevronLeft, ChevronRight, Clock, Download, Filter, Layers3, LoaderCircle,
-  Megaphone, PhoneCall, PhoneMissed, PhoneOutgoing, RefreshCw, Search, UserCheck, UsersRound, X,
+  Megaphone, PhoneCall, PhoneMissed, PhoneOutgoing, RefreshCw, Search, Target, UserCheck, UsersRound, X,
 } from "lucide-react";
 import { Area, CartesianGrid, ComposedChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import api from "@/src/lib/axios";
@@ -14,6 +14,7 @@ import { FEATURES, PERMISSIONS } from "@/src/constants/enum";
 import { usePermissions } from "@/src/hooks/usePermissions";
 import { useFeatures } from "@/src/hooks/useFeatures";
 import CampaignActivity, { type ReportAgent } from "./CampaignActivity";
+import SalesKpa from "./SalesKpa";
 import {
   DepartmentComparison, DepartmentPulseStrip, SalesConversionFunnel, UnassignedMembersModal,
 } from "./DepartmentComparison";
@@ -24,10 +25,11 @@ import {
   type DrillDown, type Metric, type MetricDelta, type Metrics, type Report, type ReportDetail, type ReportFilters, type ReportScope,
 } from "./report-types";
 
-export type View = "overview" | "departments" | "team" | "employee" | "pipeline" | "campaign";
+export type View = "overview" | "kpa" | "departments" | "team" | "employee" | "pipeline" | "campaign";
 
 const views = [
   { id: "overview", label: "Overview", icon: Activity },
+  { id: "kpa", label: "Sales KRA", icon: Target },
   { id: "departments", label: "Departments", icon: Building2 },
   { id: "team", label: "Team Performance", icon: UsersRound },
   { id: "employee", label: "Employee Performance", icon: UserCheck },
@@ -90,8 +92,8 @@ const columnPresets: Record<ColumnPreset, { label: string; cols: Metric[] }> = {
 };
 
 const featuredPriority: Metric[] = [
-  "calls", "leadsAssigned", "followUpsCompleted", "demosConducted", "newCustomers",
-  "bookedRevenue", "newLeads", "meetingsScheduled", "connectedCalls", "quotationsShared",
+  "calls", "talkTimeSeconds", "leadsAssigned", "followUpsCompleted", "demosConducted",
+  "bookedRevenue", "newCustomers", "newLeads", "meetingsScheduled", "connectedCalls", "quotationsShared",
 ];
 
 const panel = "min-w-0 rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900";
@@ -222,6 +224,9 @@ function Overview({ report, open, onDrillDown, onSelectEmployee, onSelectDepartm
     demosConducted: demosSched ? `Out of ${demosSched.toLocaleString()} scheduled demos` : "Product demo marked conducted",
     meetingsScheduled: "Client & lead meetings scheduled",
     connectedCalls: talkSec > 0 ? `${formatDuration(talkSec)} verified talk time` : "Calls with verified talk time or connection",
+    talkTimeSeconds: attempts
+      ? `Avg ${formatDuration(Math.round(talkSec / attempts))}/call${connected > 0 ? ` · ${formatDuration(Math.round(talkSec / connected))}/conn` : ""}`
+      : "Total verified call duration",
     newCustomers: "First recorded win by customer",
     bookedRevenue: "Deal value captured at close",
     quotationsShared: "Sent or resent quotations in period",
@@ -347,7 +352,9 @@ function TeamPerformance({ report, onDetail, onOpenScorecard }: {
             const showRank = sort.metric !== "name" && !sort.ascending && member.id !== "unassigned" && rank <= 3;
             const calls = numericMetric(member.metrics, "calls");
             const connected = numericMetric(member.metrics, "connectedCalls");
+            const memberTalkSec = numericMetric(member.metrics, "talkTimeSeconds");
             const connectPct = calls > 0 ? Math.round((connected / calls) * 100) : null;
+            const isLowTalkAlert = calls >= 10 && (memberTalkSec < 1800 || memberTalkSec / calls < 20);
             return <tr key={member.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30">
               <th scope="row" className="sticky left-0 z-[1] bg-white px-4 py-3 font-semibold dark:bg-slate-900">
                 <div className="flex items-start gap-2.5">
@@ -381,6 +388,14 @@ function TeamPerformance({ report, onDetail, onOpenScorecard }: {
                       {connectPct !== null && (
                         <span className="rounded-full bg-teal-50 px-2 py-0.5 text-[10px] font-semibold text-teal-700 dark:bg-teal-950/40 dark:text-teal-300">
                           {connectPct}% conn
+                        </span>
+                      )}
+                      {isLowTalkAlert && (
+                        <span
+                          title="High call count with very low verified talk time"
+                          className="rounded-full bg-rose-50 px-2 py-0.5 text-[10px] font-semibold text-rose-700 dark:bg-rose-950/50 dark:text-rose-300"
+                        >
+                          Low talk
                         </span>
                       )}
                     </div>
@@ -1076,11 +1091,13 @@ export default function CrmReports({ initialView }: { initialView: View }) {
   const [showAssignModal, setShowAssignModal] = useState(false);
 
   const isHr = scope?.activeArchetype === "hr";
+  const kpaTabAvailable = !isHr && scope?.activeArchetype !== "support";
   const campaignTabAvailable = campaignAllowed && !isHr;
   const pipelineTabAvailable = !isHr;
   const departmentsTabAvailable = (report?.departmentSummary?.length ?? scope?.departments?.length ?? 0) > 0;
   const view: View =
     (tab === "campaign" && !campaignTabAvailable) ||
+      (tab === "kpa" && !kpaTabAvailable) ||
       (tab === "pipeline" && !pipelineTabAvailable) ||
       (tab === "departments" && !departmentsTabAvailable)
       ? "overview"
@@ -1206,7 +1223,7 @@ export default function CrmReports({ initialView }: { initialView: View }) {
     {scope && <Filters scope={scope} filters={filters} setFilters={changeFilters} campaign={campaign} pending={pending} />}
     <nav aria-label="Report views" className="flex gap-1 overflow-x-auto rounded-xl border border-slate-200 bg-slate-100 p-1 dark:border-slate-800 dark:bg-slate-950">
       {views
-        .filter(({ id }) => (id !== "campaign" || campaignTabAvailable) && (id !== "pipeline" || pipelineTabAvailable) && (id !== "departments" || departmentsTabAvailable))
+        .filter(({ id }) => (id !== "campaign" || campaignTabAvailable) && (id !== "kpa" || kpaTabAvailable) && (id !== "pipeline" || pipelineTabAvailable) && (id !== "departments" || departmentsTabAvailable))
         .map(({ id, label, icon: Icon }) =>
           <button key={id} type="button" aria-current={view === id ? "page" : undefined} onClick={() => setTab(id)} className={`flex shrink-0 items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium focus-visible:ring-2 focus-visible:ring-teal-500 ${view === id
             ? "bg-white text-teal-800 shadow-xs dark:bg-slate-800 dark:text-teal-200"
@@ -1258,6 +1275,14 @@ export default function CrmReports({ initialView }: { initialView: View }) {
                 onSelectEmployee={openEmployeeScorecard}
                 onSelectDepartment={selectDepartmentFromView}
                 showDeptStrip={!filters.department}
+              />
+            )}
+            {view === "kpa" && (
+              <SalesKpa
+                report={report}
+                departmentFilter={filters.department}
+                onDetail={setDetail}
+                onOpenScorecard={openEmployeeScorecard}
               />
             )}
             {view === "departments" && (

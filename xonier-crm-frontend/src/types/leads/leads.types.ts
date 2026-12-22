@@ -1,5 +1,6 @@
 import { COUNTRY_CODE, EMPLOYEE_SENIORITY, INDUSTRIES, LANGUAGE_CODE, LEAD_SOURCE_TYPE, PRIORITY, PROJECT_TYPES, SALES_STATUS, SOURCE ,LeadEngagementStatus} from "@/src/constants/enum";
 import { User } from "../auth/auth.types";
+import type { CallSummary } from "@/src/components/common/CallSummaryBadge";
 
 export interface Lead {
   id: string;                
@@ -72,6 +73,7 @@ export interface Lead {
   connectStatus?: string | null;
   followUpAt?: string | null;   // ISO datetime — when the next follow-up is due
   campaign?: string | null;
+  callSummary?: CallSummary | null;
   createdAt: string;          
   updatedAt: string;          
   deletedAt?: string | null;

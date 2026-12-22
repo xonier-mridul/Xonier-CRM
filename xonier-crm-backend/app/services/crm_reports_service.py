@@ -326,6 +326,10 @@ class ReportResults:
         self.member_stages = defaultdict(Counter)
         self.stage_defs = list(DEFAULT_LEAD_STAGES)
         self.member_recent = defaultdict(list)
+        self.call_quality_totals = Counter()
+        self.member_call_quality = defaultdict(Counter)
+        self.longest_call_total = 0
+        self.member_longest_call = defaultdict(int)
         self.details = []
 
     def accepts(self, owner):
@@ -375,14 +379,32 @@ class ReportResults:
         else:
             self.totals[metric] += amount
             member_counts[metric] += amount
-        if metric in ("calls", "newLeads", "wonDeals") and at:
+        if metric == "calls":
+            dur = max(0, int(duration_sec or 0))
+            if dur > 0:
+                self.call_quality_totals["verifiedTalkCalls"] += 1
+                self.member_call_quality[member]["verifiedTalkCalls"] += 1
+                if dur < 30:
+                    self.call_quality_totals["shortCalls"] += 1
+                    self.member_call_quality[member]["shortCalls"] += 1
+                if dur >= 120:
+                    self.call_quality_totals["meaningfulCalls"] += 1
+                    self.member_call_quality[member]["meaningfulCalls"] += 1
+                if dur > self.longest_call_total:
+                    self.longest_call_total = dur
+                if dur > self.member_longest_call[member]:
+                    self.member_longest_call[member] = dur
+            else:
+                self.call_quality_totals["zeroDurationCalls"] += 1
+                self.member_call_quality[member]["zeroDurationCalls"] += 1
+        if metric in ("calls", "talkTimeSeconds", "newLeads", "wonDeals") and at:
             local = at.astimezone(self.period.zone).date()
             bucket = local
             if self.period.trend_interval == "month":
                 bucket = local.replace(day=1)
             elif self.period.trend_interval == "week":
                 bucket = local - timedelta(days=local.weekday())
-            self.trends[bucket.isoformat()][metric] += 1
+            self.trends[bucket.isoformat()][metric] += amount if metric == "talkTimeSeconds" else 1
         if metric in ("expectedClosures", "weightedValue") and at:
             self.forecast[at.astimezone(self.period.zone).strftime("%Y-%m")][metric] += amount
         if metric in self.reasons:
@@ -465,7 +487,7 @@ class ReportResults:
         interval = self.period.trend_interval
         def trend_row(key):
             return {"date": key, **{metric: self.trends[key][metric]
-                    for metric in ("calls", "newLeads", "wonDeals") if metric in available}}
+                    for metric in ("calls", "talkTimeSeconds", "newLeads", "wonDeals") if metric in available}}
 
         trend = []
         start, end = self.period.start, self.period.end
@@ -1059,6 +1081,237 @@ def _compute_deltas(current_totals: dict, previous_totals: dict, flow_metrics: s
     return deltas
 
 
+def _productivity_flag(calls: int, talk_sec: int, meaningful_calls: int, avg_conn_sec: int) -> str:
+    if calls <= 0:
+        return "no_calls"
+    avg_all = talk_sec / calls
+    if calls >= 10 and (talk_sec < 1800 or avg_all < 20):
+        return "low_talk"
+    if talk_sec >= 3600 or (meaningful_calls >= 3 and avg_conn_sec >= 90):
+        return "healthy"
+    return "moderate"
+
+
+def _empty_window_bucket() -> dict:
+    return {
+        "calls": 0,
+        "connectedCalls": 0,
+        "talkTimeSeconds": 0,
+        "zeroDurationCalls": 0,
+        "meaningfulCalls": 0,
+    }
+
+
+def _bump_window(bucket: dict, duration: int, connected: bool) -> None:
+    bucket["calls"] += 1
+    if connected:
+        bucket["connectedCalls"] += 1
+    if duration > 0:
+        bucket["talkTimeSeconds"] += duration
+        if duration >= 120:
+            bucket["meaningfulCalls"] += 1
+    else:
+        bucket["zeroDurationCalls"] += 1
+
+
+async def build_call_productivity(
+    company, leads, results, roster_meta, today_local: date, zone, now: datetime
+) -> dict:
+    """Compute per-agent & team Daily / Weekly / Monthly talk-time and selected-period call quality."""
+    week_start = today_local - timedelta(days=today_local.weekday())
+    month_start = today_local.replace(day=1)
+    earliest = min(week_start, month_start)
+    window_period = ReportPeriod(earliest, today_local, zone, now)
+    bounds = window_period.bounds
+
+    member_windows: dict[str, dict[str, dict]] = {}
+    for uid in results.by_member.keys():
+        member_windows[uid] = {
+            "daily": _empty_window_bucket(),
+            "weekly": _empty_window_bucket(),
+            "monthly": _empty_window_bucket(),
+        }
+    total_windows = {
+        "daily": _empty_window_bucket(),
+        "weekly": _empty_window_bucket(),
+        "monthly": _empty_window_bucket(),
+    }
+
+    def _record_window(owner, at, duration: int, connected: bool):
+        if not at or not results.accepts(owner):
+            return
+        local_day = at.astimezone(zone).date()
+        if local_day > today_local or local_day < earliest:
+            return
+        uid = str(owner) if owner in results.names else "unassigned"
+        if uid not in member_windows:
+            member_windows[uid] = {
+                "daily": _empty_window_bucket(),
+                "weekly": _empty_window_bucket(),
+                "monthly": _empty_window_bucket(),
+            }
+        if local_day == today_local:
+            _bump_window(member_windows[uid]["daily"], duration, connected)
+            _bump_window(total_windows["daily"], duration, connected)
+        if local_day >= week_start:
+            _bump_window(member_windows[uid]["weekly"], duration, connected)
+            _bump_window(total_windows["weekly"], duration, connected)
+        if local_day >= month_start:
+            _bump_window(member_windows[uid]["monthly"], duration, connected)
+            _bump_window(total_windows["monthly"], duration, connected)
+
+    if leads:
+        call_types = {"$or": [
+            {"action": "call_made"},
+            {"action": "updated", "metadata.connectStatus": {"$exists": True, "$ne": None}},
+        ]}
+        date_filter = {"$or": [
+            {"createdAt": {"$lt": bounds["$lt"] + timedelta(days=1), "$gte": bounds["$gte"] - timedelta(days=2)}},
+            {"metadata.callCompletedAt": {"$exists": True}, "$expr": {"$let": {
+                "vars": {"finishedAt": {"$convert": {"input": "$metadata.callCompletedAt", "to": "date",
+                                                         "onError": None, "onNull": None}}},
+                "in": {"$and": [{"$gte": ["$$finishedAt", bounds["$gte"]]},
+                                {"$lt": ["$$finishedAt", bounds["$lt"]]}]},
+            }}},
+        ]}
+        act_query = {"companyId": company, "entityType": "lead", "$and": [call_types, date_filter]}
+        seen_sessions = set()
+        seen_buckets = set()
+        async for row in collection(ActivityModel).find(
+            act_query, {"entityId": 1, "userId": 1, "metadata": 1, "createdAt": 1, "action": 1}
+        ).sort([("createdAt", -1), ("_id", -1)]):
+            lead_oid = ref(row.get("entityId"))
+            if lead_oid not in leads:
+                continue
+            at = activity_at(row)
+            owner = ref(row.get("userId"))
+            if not window_period.includes(at) or not results.accepts(owner):
+                continue
+            metadata = row.get("metadata") or {}
+            session = ref(metadata.get("callSessionId"))
+            if session:
+                if session in seen_sessions:
+                    continue
+                seen_sessions.add(session)
+            if at and owner and lead_oid:
+                seen_buckets.add((lead_oid, owner, int(at.timestamp() // 90)))
+            outcome = str(metadata.get("connectStatus") or "").lower()
+            try:
+                duration = max(0, int(metadata.get("callDuration") or 0))
+            except (TypeError, ValueError, OverflowError):
+                duration = 0
+            connected = duration > 0 or bool(outcome and outcome not in {"not_connected", "not_reached", "wrong_number"})
+            _record_window(owner, at, duration, connected)
+
+        cs_query = {"companyId": company, "$and": [
+            {"$or": [{"status": {"$in": ["ended", "dialing"]}}, {"disposition": {"$ne": None}}]},
+            {"$or": [{"endedAt": bounds}, {"dialedAt": bounds}, {"requestedAt": bounds}]},
+        ]}
+        async for cs in collection(CallSessionModel).find(
+            cs_query,
+            {"agentId": 1, "leadId": 1, "status": 1, "durationSec": 1, "disposition": 1, "endedAt": 1, "dialedAt": 1, "requestedAt": 1},
+        ):
+            if cs["_id"] in seen_sessions:
+                continue
+            lead_oid = ref(cs.get("leadId"))
+            if lead_oid not in leads:
+                continue
+            owner = ref(cs.get("agentId"))
+            at = utc(cs.get("endedAt")) or utc(cs.get("dialedAt")) or utc(cs.get("requestedAt"))
+            if not window_period.includes(at) or not results.accepts(owner):
+                continue
+            if at and owner and lead_oid:
+                bucket = int(at.timestamp() // 90)
+                if (lead_oid, owner, bucket) in seen_buckets or (lead_oid, owner, bucket - 1) in seen_buckets or (lead_oid, owner, bucket + 1) in seen_buckets:
+                    continue
+                seen_buckets.add((lead_oid, owner, bucket))
+            disposition = str(cs.get("disposition") or "").lower()
+            try:
+                duration = max(0, int(cs.get("durationSec") or 0))
+            except (TypeError, ValueError, OverflowError):
+                duration = 0
+            connected = duration > 0 or disposition == "connected"
+            _record_window(owner, at, duration, connected)
+
+    def _selected_summary(calls: int, connected: int, talk_sec: int, q: Counter, longest: int) -> dict:
+        verified = q["verifiedTalkCalls"]
+        zero_dur = q["zeroDurationCalls"]
+        short_c = q["shortCalls"]
+        meaningful = q["meaningfulCalls"]
+        avg_all = round(talk_sec / calls) if calls > 0 else 0
+        avg_conn_base = verified if verified > 0 else connected
+        avg_conn = round(talk_sec / avg_conn_base) if avg_conn_base > 0 else 0
+        return {
+            "calls": calls,
+            "connectedCalls": connected,
+            "talkTimeSeconds": talk_sec,
+            "verifiedTalkCalls": verified,
+            "zeroDurationCalls": zero_dur,
+            "shortCalls": short_c,
+            "meaningfulCalls": meaningful,
+            "longestCallSec": longest,
+            "avgDurationAllSec": avg_all,
+            "avgDurationConnectedSec": avg_conn,
+            "productivityFlag": _productivity_flag(calls, talk_sec, meaningful, avg_conn),
+        }
+
+    member_depts = roster_meta.get("memberDepartments") or {}
+    agents_out = []
+    low_talk_count = 0
+    for uid, counts in results.by_member.items():
+        if uid == "unassigned" and counts["calls"] == 0 and member_windows.get(uid, {}).get("monthly", {}).get("calls", 0) == 0:
+            continue
+        sel = _selected_summary(
+            counts["calls"],
+            counts["connectedCalls"],
+            counts["talkTimeSeconds"],
+            results.member_call_quality[uid],
+            results.member_longest_call[uid],
+        )
+        if sel["productivityFlag"] == "low_talk":
+            low_talk_count += 1
+        win = member_windows.get(uid) or {
+            "daily": _empty_window_bucket(),
+            "weekly": _empty_window_bucket(),
+            "monthly": _empty_window_bucket(),
+        }
+        agents_out.append({
+            "id": uid,
+            "name": results.names.get(ref(uid), "Unassigned"),
+            "departments": member_depts.get(uid, []),
+            "daily": win["daily"],
+            "weekly": win["weekly"],
+            "monthly": win["monthly"],
+            "selected": sel,
+        })
+
+    agents_out.sort(key=lambda a: (a["selected"]["talkTimeSeconds"], a["daily"]["talkTimeSeconds"], a["name"]), reverse=True)
+
+    total_sel = _selected_summary(
+        results.totals["calls"],
+        results.totals["connectedCalls"],
+        results.totals["talkTimeSeconds"],
+        results.call_quality_totals,
+        results.longest_call_total,
+    )
+
+    return {
+        "windows": {
+            "daily": {"start": today_local.isoformat(), "end": today_local.isoformat()},
+            "weekly": {"start": week_start.isoformat(), "end": today_local.isoformat()},
+            "monthly": {"start": month_start.isoformat(), "end": today_local.isoformat()},
+        },
+        "totals": {
+            "daily": total_windows["daily"],
+            "weekly": total_windows["weekly"],
+            "monthly": total_windows["monthly"],
+            "selected": total_sel,
+        },
+        "lowTalkAgentCount": low_talk_count,
+        "agents": agents_out,
+    }
+
+
 def can_access_reports(roles) -> bool:
     if can_assign_leads(roles or []):
         return True
@@ -1236,6 +1489,12 @@ async def crm_report(
             previous_totals = prev_out["totals"]
             deltas = _compute_deltas(output_payload["totals"], previous_totals, flow_available, currency)
 
+    call_productivity = None
+    if not detail and "calls" in available:
+        call_productivity = await build_call_productivity(
+            company, records.get("lead") or {}, results, roster_meta, today, zone, now
+        )
+
     # Build per-department rollup summary with derived conversion & efficiency KPIs.
     dept_member_sets = roster_meta.get("deptMemberSets") or {}
     dept_types_map = roster_meta.get("departmentTypes") or {}
@@ -1299,4 +1558,5 @@ async def crm_report(
         "previousTotals": previous_totals,
         "deltas": deltas,
         "departmentSummary": department_summary,
+        "callProductivity": call_productivity,
     }

@@ -65,6 +65,7 @@ import NextActions from "@/src/components/common/NextActions";
 import CommercialTimeline from "@/src/components/common/CommercialTimeline";
 import CompanyContactCard from "@/src/components/common/CompanyContactCard";
 import LeadInteractionLog from "@/src/components/pages/lead/LeadInteractionLog";
+import { CallSummaryStrip } from "@/src/components/common/CallSummaryBadge";
 
 interface CallTimelineItem {
   id: string;
@@ -780,6 +781,7 @@ const LeadViewPage = (): JSX.Element => {
                   {t("activity_timeline")}
                 </h3>
               </div>
+              <CallSummaryStrip summary={leadData.callSummary} title="Lead Call Duration Summary" />
               <CommercialTimeline key={timelineVersion} entityType="lead" entityId={leadData.id} />
               {isCallHistoryLoading ? (
                 <div className="space-y-5">
@@ -832,7 +834,15 @@ const LeadViewPage = (): JSX.Element => {
                           <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-xs text-gray-500 dark:text-gray-400">
                             <span>Agent: <span className="font-medium text-gray-700 dark:text-gray-200">{call.agentName || "Agent"}</span></span>
                             <span>Status: <span className="font-medium capitalize text-gray-700 dark:text-gray-200">{(call.connectStatus || call.status).replace(/_/g, " ")}</span></span>
-                            {duration && <span>Duration: <span className="font-medium text-gray-700 dark:text-gray-200">{duration}</span></span>}
+                            {duration ? (
+                              <span className="inline-flex items-center rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300">
+                                Duration: {duration}
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center rounded-full bg-rose-50 px-2 py-0.5 text-[11px] font-semibold text-rose-700 dark:bg-rose-950/50 dark:text-rose-300">
+                                0s unverified
+                              </span>
+                            )}
                           </div>
                           {call.feedback && <p className="mt-1 text-xs text-gray-600 dark:text-gray-300">Feedback: {call.feedback}</p>}
                           {call.followUpAt && <p className="mt-1 text-xs text-cyan-700 dark:text-cyan-300">Next follow-up: {formatTimelineDate(call.followUpAt)} at {formatTimelineTime(call.followUpAt)}</p>}

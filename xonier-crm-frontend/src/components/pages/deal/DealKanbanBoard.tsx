@@ -5,6 +5,7 @@ import { Deal, DealStageUpdatePayload } from "@/src/types/deals/deal.types";
 import { DEAL_STAGES } from "@/src/constants/enum";
 import { MdOutlineEdit } from "react-icons/md";
 import { FaRegEye, FaRegPaperPlane } from "react-icons/fa";
+import { CallSummaryBadge } from "@/src/components/common/CallSummaryBadge";
 import { FiCheckCircle, FiXCircle } from "react-icons/fi";
 import Link from "next/link";
 import { formatCurrency } from "@/src/app/utils/currency.utils";
@@ -356,12 +357,15 @@ const DealKanbanBoard: React.FC<DealKanbanBoardProps> = ({
                             )}
 
                             {/* Stage badge */}
-                            <div className="flex flex-wrap gap-1.5 mb-2">
+                            <div className="flex flex-wrap items-center gap-1.5 mb-2">
                               <span
                                 className={`text-[10px] px-2 py-0.5 rounded-full capitalize ${getStageBadgeClass(deal.dealStage)}`}
                               >
                                 {column.title}
                               </span>
+                              {deal.callSummary && (
+                                <CallSummaryBadge summary={deal.callSummary} compact />
+                              )}
                             </div>
 
                             {/* Outcome reason pill when closed */}

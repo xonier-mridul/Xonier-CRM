@@ -67,6 +67,7 @@ import { useCompanyCurrency } from "@/src/components/providers/CompanyCurrencyPr
 import { formatCurrency } from "@/src/app/utils/currency.utils";
 import NextActions from "@/src/components/common/NextActions";
 import CommercialTimeline from "@/src/components/common/CommercialTimeline";
+import { CallSummaryStrip, LinkedLeadCallHistory } from "@/src/components/common/CallSummaryBadge";
 import CompanyContactCard from "@/src/components/common/CompanyContactCard";
 import DealClosureModal from "@/src/components/pages/deal/DealClosureModal";
 import { QuoteService } from "@/src/services/quote.service";
@@ -722,7 +723,9 @@ const DealViewPage = (): JSX.Element => {
                     {t("activity_timeline")}
                   </h3>
                 </div>
+                <CallSummaryStrip summary={dealData.callSummary} title="Linked Lead Call Duration Summary" />
                 <CommercialTimeline entityType="deal" entityId={dealData.id} />
+                <LinkedLeadCallHistory leadId={dealData.lead_id?.id} />
               </div>
             )}
           </div>

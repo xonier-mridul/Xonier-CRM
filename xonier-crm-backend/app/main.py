@@ -55,6 +55,7 @@ from app.routes.deal_stage_route import router as deal_stage_route
 from app.routes.stage_automation_route import router as stage_automation_route
 from app.routes.revenue_forecast_route import router as revenue_forecast_route
 from app.routes.crm_reports_route import router as crm_reports_route
+from app.routes.sales_kpa_route import router as sales_kpa_route
 from app.routes.lead_status_route import router as lead_status_route
 from app.routes.task_route import router as task_route
 from app.routes.next_action_route import router as next_action_route
@@ -227,6 +228,7 @@ app.include_router(deal_stage_route, prefix="/api/deal-stage")
 app.include_router(stage_automation_route, prefix="/api/stage-automation")
 app.include_router(revenue_forecast_route, prefix="/api/revenue-forecast")
 app.include_router(crm_reports_route, prefix="/api/crm-reports")
+app.include_router(sales_kpa_route, prefix="/api/sales-kpa", tags=["Sales KPA"])
 app.include_router(lead_status_route, prefix="/api/lead-status")
 app.include_router(task_route, prefix="/api/task")
 app.include_router(next_action_route, prefix="/api/next-action")

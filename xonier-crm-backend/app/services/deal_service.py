@@ -342,7 +342,22 @@ class DealService:
                     "lead_id": {"assignedTo": {"password"}},
                 },
             )
- 
+
+            try:
+                from app.services.call_summary_service import empty_call_summary, get_call_summaries_for_leads
+                linked_lead_ids = [
+                    (deal.get("lead_id") or {}).get("id")
+                    for deal in result.get("data") or []
+                    if isinstance(deal.get("lead_id"), dict) and (deal.get("lead_id") or {}).get("id")
+                ]
+                call_map = await get_call_summaries_for_leads(linked_lead_ids)
+                for deal in result.get("data") or []:
+                    lid = (deal.get("lead_id") or {}).get("id") if isinstance(deal.get("lead_id"), dict) else None
+                    deal["callSummary"] = call_map.get(str(lid), empty_call_summary()) if lid else empty_call_summary()
+            except Exception:
+                for deal in result.get("data") or []:
+                    deal.setdefault("callSummary", None)
+
             await FastAPICache.get_backend().set(key=cache_key, value=json.dumps(result), expire=300)
  
             return result
@@ -425,7 +440,15 @@ class DealService:
             )
             result["organization"] = serialize_organization(organization)
             result["person"] = serialize_person(person, organization)
-     
+
+            try:
+                from app.services.call_summary_service import empty_call_summary, get_call_summaries_for_leads
+                lid = (result.get("lead_id") or {}).get("id") if isinstance(result.get("lead_id"), dict) else None
+                call_map = await get_call_summaries_for_leads([lid]) if lid else {}
+                result["callSummary"] = call_map.get(str(lid), empty_call_summary()) if lid else empty_call_summary()
+            except Exception:
+                result["callSummary"] = None
+
             return result
 
         except AppException as e:
