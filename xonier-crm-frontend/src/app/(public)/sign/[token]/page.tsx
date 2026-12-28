@@ -22,6 +22,8 @@ interface PublicSession {
     startDate?: string;
     endDate?: string;
     renderedHtml: string;
+    hasUploadedPdf?: boolean;
+    uploadedFileName?: string | null;
     documentSha256?: string;
   };
   signer: {
@@ -245,7 +247,30 @@ export default function PublicSignPage() {
             )}
             <span><strong>Term:</strong> {session.contract.startDate} → {session.contract.endDate}</span>
           </div>
-          <div className="prose prose-sm max-w-none text-slate-800" dangerouslySetInnerHTML={{ __html: session.contract.renderedHtml }} />
+          {session.contract.hasUploadedPdf ? (
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+                <span className="font-semibold text-slate-700">
+                  Document: {session.contract.uploadedFileName || `${session.contract.contractNumber}.pdf`}
+                </span>
+                <a
+                  href={`${API_BASE}/public/sign/${token}/source-pdf`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 font-semibold text-teal-700 hover:underline"
+                >
+                  <Download size={13} /> Open PDF in new tab
+                </a>
+              </div>
+              <iframe
+                src={`${API_BASE}/public/sign/${token}/source-pdf`}
+                title={session.contract.title}
+                className="h-[620px] w-full rounded-xl border border-slate-200 bg-slate-50"
+              />
+            </div>
+          ) : (
+            <div className="prose prose-sm max-w-none text-slate-800" dangerouslySetInnerHTML={{ __html: session.contract.renderedHtml }} />
+          )}
         </article>
 
         {/* E-Signature Pad */}

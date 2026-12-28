@@ -154,6 +154,9 @@ const page = (): JSX.Element => {
   const [quoteData, setQuoteData] = useState<Quotation[]>([]);
   const [wonQuoteData, setWonQuoteData] = useState<Quotation[]>([]);
   const [lostQuoteData, setLostQuoteData] = useState<Quotation[]>([]);
+  const [totalQuotes, setTotalQuotes] = useState<number>(0);
+  const [totalWonQuotes, setTotalWonQuotes] = useState<number>(0);
+  const [totalLostQuotes, setTotalLostQuotes] = useState<number>(0);
   const [err, setErr] = useState<string[] | string>("");
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [wonCurrentPage, setWonCurrentPage] = useState<number>(1);
@@ -246,6 +249,7 @@ const page = (): JSX.Element => {
       if (result.status === 200) {
         const data = result.data.data;
         setQuoteData(data.data);
+        setTotalQuotes(Number(data.total ?? data.data?.length ?? 0));
         setCurrentPage(data.page);
         setPageLimit(data.limit);
         setTotalPages(data.totalPages);
@@ -272,6 +276,7 @@ const page = (): JSX.Element => {
       if (result.status === 200) {
         const data = result.data.data;
         setWonQuoteData(data.data);
+        setTotalWonQuotes(Number(data.total ?? data.data?.length ?? 0));
         setWonCurrentPage(data.page);
         setWonPageLimit(data.limit);
         setWonTotalPages(data.totalPages);
@@ -298,6 +303,7 @@ const page = (): JSX.Element => {
       if (result.status === 200) {
         const data = result.data.data;
         setLostQuoteData(data.data);
+        setTotalLostQuotes(Number(data.total ?? data.data?.length ?? 0));
         setLostCurrentPage(data.page);
         setLostPageLimit(data.limit);
         setLostTotalPages(data.totalPages);
@@ -501,7 +507,7 @@ const page = (): JSX.Element => {
             <li>
               <TabsButton
                 btnTxt={t("all_quotations")}
-                dataLen={quoteData.length}
+                dataLen={totalQuotes}
                 no={1}
                 currentVal={currentTab}
                 onClickEvent={() => setCurrentTab(1)}
@@ -510,7 +516,7 @@ const page = (): JSX.Element => {
             <li>
               <TabsButton
                 btnTxt={t("won_quotations")}
-                dataLen={wonQuoteData.length}
+                dataLen={totalWonQuotes}
                 no={2}
                 currentVal={currentTab}
                 onClickEvent={() => handleTabs(2)}
@@ -519,7 +525,7 @@ const page = (): JSX.Element => {
             <li>
               <TabsButton
                 btnTxt={t("lost_quotations")}
-                dataLen={lostQuoteData.length}
+                dataLen={totalLostQuotes}
                 no={3}
                 currentVal={currentTab}
                 onClickEvent={() => handleTabs(3)}

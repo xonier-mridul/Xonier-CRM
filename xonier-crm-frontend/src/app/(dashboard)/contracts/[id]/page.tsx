@@ -36,6 +36,8 @@ interface ContractDetail {
   startDate?: string;
   endDate?: string;
   renderedHtml: string;
+  hasUploadedPdf?: boolean;
+  uploadedFileName?: string | null;
   documentSha256?: string;
   signers: Signer[];
   auditTrail: Array<{ at: string; actor: string; event: string; ip?: string }>;
@@ -46,6 +48,7 @@ export default function ContractDetailPage() {
   const [contract, setContract] = useState<ContractDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
+  const [pdfPreviewUrl, setPdfPreviewUrl] = useState<string | null>(null);
   const [signingLinks, setSigningLinks] = useState<Array<{ name: string; email: string; signUrl: string }>>([]);
   const [copied, setCopied] = useState<string | null>(null);
 
@@ -64,6 +67,27 @@ export default function ContractDetailPage() {
   useEffect(() => {
     load();
   }, [load]);
+
+  useEffect(() => {
+    if (!contract?.hasUploadedPdf) {
+      setPdfPreviewUrl(null);
+      return;
+    }
+    let active = true;
+    let objectUrl: string | null = null;
+    api
+      .get(`/contracts/${contract.id}/source-pdf`, { responseType: "blob" })
+      .then((res) => {
+        if (!active) return;
+        objectUrl = URL.createObjectURL(new Blob([res.data], { type: "application/pdf" }));
+        setPdfPreviewUrl(objectUrl);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [contract?.id, contract?.hasUploadedPdf]);
 
   async function handleSend() {
     if (!contract || sending) return;
@@ -167,7 +191,33 @@ export default function ContractDetailPage() {
       <div className="grid gap-5 lg:grid-cols-3">
         {/* Document Preview */}
         <section className="rounded-2xl border border-slate-200 bg-white p-6 lg:col-span-2 dark:border-slate-800 dark:bg-slate-900">
-          <div className="prose prose-sm max-w-none dark:prose-invert" dangerouslySetInnerHTML={{ __html: contract.renderedHtml }} />
+          {contract.hasUploadedPdf ? (
+            <div className="space-y-3">
+              <div className="flex items-center justify-between text-xs text-slate-500">
+                <span className="font-semibold text-slate-700 dark:text-slate-200">
+                  Uploaded PDF: {contract.uploadedFileName || `${contract.contractNumber}.pdf`}
+                </span>
+                {pdfPreviewUrl && (
+                  <a href={pdfPreviewUrl} target="_blank" rel="noreferrer" className="font-semibold text-teal-600 hover:underline">
+                    Open in new tab
+                  </a>
+                )}
+              </div>
+              {pdfPreviewUrl ? (
+                <iframe
+                  src={pdfPreviewUrl}
+                  title={contract.title}
+                  className="h-[680px] w-full rounded-xl border border-slate-200 bg-slate-50 dark:border-slate-700"
+                />
+              ) : (
+                <div className="flex h-64 items-center justify-center gap-2 text-xs text-slate-500">
+                  <LoaderCircle size={16} className="animate-spin text-teal-600" /> Loading uploaded PDF...
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="prose prose-sm max-w-none dark:prose-invert" dangerouslySetInnerHTML={{ __html: contract.renderedHtml }} />
+          )}
         </section>
 
         {/* Signers + Audit Certificate */}

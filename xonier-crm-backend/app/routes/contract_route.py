@@ -1,7 +1,7 @@
 import io
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, File, Form, Query, Request, UploadFile
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, EmailStr, Field
 
@@ -145,6 +145,47 @@ async def create_contract(request: Request, payload: ContractCreateSchema):
     return successResponse(201, "Contract created", data)
 
 
+@router.post("/upload-pdf", status_code=201)
+async def upload_pdf_contract(
+    request: Request,
+    file: UploadFile = File(...),
+    title: str = Form(...),
+    category: str = Form("client_msa"),
+    counterpartyName: str = Form(...),
+    counterpartyCompany: Optional[str] = Form(None),
+    counterpartyEmail: str = Form(...),
+    currency: str = Form("USD"),
+    contractValue: float = Form(0),
+    startDate: Optional[str] = Form(None),
+    endDate: Optional[str] = Form(None),
+    autoRenew: bool = Form(False),
+):
+    cid, cname = _company_meta(request)
+    pdf_bytes = await file.read()
+    payload = {
+        "title": title,
+        "category": category,
+        "counterpartyName": counterpartyName,
+        "counterpartyCompany": counterpartyCompany,
+        "counterpartyEmail": counterpartyEmail,
+        "currency": currency,
+        "contractValue": contractValue,
+        "startDate": startDate,
+        "endDate": endDate,
+        "autoRenew": autoRenew,
+    }
+    data = await service.create_uploaded_pdf_contract(
+        cid,
+        cname,
+        payload,
+        pdf_bytes=pdf_bytes,
+        filename=file.filename or "contract.pdf",
+        actor=request.state.user,
+        ip=_client_ip(request),
+    )
+    return successResponse(201, "PDF contract uploaded", data)
+
+
 @router.post("/from-quotation/{quotation_id}", status_code=201)
 async def create_from_quotation(request: Request, quotation_id: str):
     cid, cname = _company_meta(request)
@@ -185,6 +226,17 @@ async def renew_contract(request: Request, contract_id: str):
     cid, cname = _company_meta(request)
     data = await service.renew_contract(cid, cname, contract_id, request.state.user, ip=_client_ip(request))
     return successResponse(201, "Renewal draft created", data)
+
+
+@router.get("/{contract_id}/source-pdf")
+async def preview_source_pdf(request: Request, contract_id: str):
+    cid, _ = _company_meta(request)
+    pdf_bytes, filename = await service.get_source_pdf_bytes(cid, contract_id)
+    return StreamingResponse(
+        io.BytesIO(pdf_bytes),
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'inline; filename="{filename}"'},
+    )
 
 
 @router.get("/{contract_id}/pdf")
@@ -229,6 +281,17 @@ async def submit_signature(request: Request, token: str, payload: SubmitSignatur
 async def decline_signature(request: Request, token: str, payload: DeclineSignatureSchema):
     data = await service.decline_public_signature(token, reason=payload.reason, ip=_client_ip(request))
     return successResponse(200, "Document declined", data)
+
+
+@public_router.get("/{token}/source-pdf")
+@limiter.limit("30/minute")
+async def preview_public_source_pdf(request: Request, token: str):
+    pdf_bytes, filename = await service.get_public_source_pdf_bytes(token)
+    return StreamingResponse(
+        io.BytesIO(pdf_bytes),
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'inline; filename="{filename}"'},
+    )
 
 
 @public_router.get("/{token}/pdf")

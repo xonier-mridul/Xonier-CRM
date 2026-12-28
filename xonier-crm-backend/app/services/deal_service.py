@@ -245,9 +245,14 @@ class DealService:
                     "closed_lost",
                 ]}})
 
-            if "stage" in filters:
-                stage = filters["stage"]
-                query.update({"dealStage": {"$in": [DEAL_STAGES.WON.value, DEAL_STAGES.CLOSED_WON.value]} if stage == DEAL_STAGES.WON.value else stage})
+            if "stage" in filters and str(filters["stage"]).strip():
+                stage = str(filters["stage"]).strip().lower()
+                if stage in {DEAL_STAGES.WON.value, DEAL_STAGES.CLOSED_WON.value}:
+                    query.update({"dealStage": {"$in": [DEAL_STAGES.WON.value, DEAL_STAGES.CLOSED_WON.value]}})
+                elif stage in {DEAL_STAGES.LOST.value, "closed_lost"}:
+                    query.update({"dealStage": {"$in": [DEAL_STAGES.LOST.value, "closed_lost"]}})
+                else:
+                    query.update({"dealStage": stage})
  
             # createdBy filter (admin-only, filter by user who created the deal)
             if is_admin and "createdBy" in filters:
@@ -305,7 +310,7 @@ class DealService:
                 return v
  
             cache_query = {k: serialize_for_cache(v) for k, v in query.items()}
-            cache_query["listOrderVersion"] = 2
+            cache_query["listOrderVersion"] = 3
  
             cache_key = cache_key_generator_with_id(prefix=DEAL_CACHE_NAMESPACE, filters=cache_query, page=int(page), limit=int(limit), userId=user["_id"])
  

@@ -20,6 +20,8 @@ logger = logging.getLogger(__name__)
 
 TEMPLATES_COLLECTION = "contract_templates"
 CONTRACTS_COLLECTION = "contracts"
+CONTRACT_FILES_COLLECTION = "contract_files"
+MAX_UPLOADED_PDF_BYTES = 10 * 1024 * 1024  # 10 MB
 
 VALID_CATEGORIES = {
     "client_msa",
@@ -230,6 +232,10 @@ def _serialize_contract(doc: Dict[str, Any], include_signature_images: bool = Fa
         "autoRenew": bool(doc.get("autoRenew", False)),
         "renewalNoticeDays": int(doc.get("renewalNoticeDays") or 30),
         "renderedHtml": doc.get("renderedHtml") or "",
+        "sourceType": doc.get("sourceType") or "template",
+        "hasUploadedPdf": (doc.get("sourceType") == "uploaded_pdf"),
+        "uploadedFileName": doc.get("uploadedFileName"),
+        "uploadedFileSize": doc.get("uploadedFileSize"),
         "documentSha256": doc.get("documentSha256"),
         "signers": [_serialize_signer(s, include_signature_images) for s in (doc.get("signers") or [])],
         "auditTrail": [
@@ -552,6 +558,133 @@ class ContractService:
         doc["_id"] = res.inserted_id
         return _serialize_contract(doc)
 
+    async def create_uploaded_pdf_contract(
+        self,
+        company_id: Any,
+        company_name: str,
+        payload: Dict[str, Any],
+        pdf_bytes: bytes,
+        filename: str,
+        actor: Dict[str, Any],
+        ip: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        cid = _oid(company_id)
+        if not cid:
+            raise AppException(403, "Company context required")
+        if not pdf_bytes:
+            raise AppException(422, "Uploaded PDF file is empty")
+        if len(pdf_bytes) > MAX_UPLOADED_PDF_BYTES:
+            raise AppException(413, "PDF file exceeds the 10 MB size limit")
+        if not pdf_bytes.startswith(b"%PDF-"):
+            raise AppException(422, "Only valid PDF files (.pdf) are supported")
+
+        # Validate PDF structure using pypdf
+        try:
+            import io as _io
+            from pypdf import PdfReader
+            reader = PdfReader(_io.BytesIO(pdf_bytes))
+            if len(reader.pages) == 0:
+                raise AppException(422, "Uploaded PDF has no pages")
+        except AppException:
+            raise
+        except Exception:
+            raise AppException(422, "Could not read PDF file — ensure it is not corrupted or password-locked")
+
+        category = payload.get("category") or "client_msa"
+        if category not in VALID_CATEGORIES:
+            category = "client_msa"
+
+        contract_number = await self._next_contract_number(cid)
+        today_str = date.today().isoformat()
+        start_date = payload.get("startDate") or today_str
+        end_date = payload.get("endDate") or (date.today() + timedelta(days=365)).isoformat()
+        currency = payload.get("currency") or "USD"
+        val = float(payload.get("contractValue") or 0)
+
+        counterparty_email = (payload.get("counterpartyEmail") or "").strip().lower()
+        counterparty_name = (payload.get("counterpartyName") or "Signer").strip()
+        if not counterparty_email:
+            raise AppException(422, "Signer email is required")
+
+        signers = [{
+            "signerId": uuid4().hex[:12],
+            "name": counterparty_name,
+            "email": counterparty_email,
+            "role": "partner" if category in ("referral_partner", "channel_partner") else "client",
+            "status": "pending",
+            "tokenHash": None,
+            "tokenHashes": [],
+            "tokenExpiresAt": None,
+            "viewedAt": None,
+            "signedAt": None,
+            "declinedAt": None,
+            "declineReason": None,
+            "signatureType": None,
+            "signatureImage": None,
+            "typedName": None,
+            "ipAddress": None,
+            "userAgent": None,
+            "consentAccepted": False,
+        }]
+
+        safe_filename = (filename or "contract.pdf").strip()
+        if not safe_filename.lower().endswith(".pdf"):
+            safe_filename += ".pdf"
+
+        pdf_sha = hashlib.sha256(pdf_bytes).hexdigest()
+        now = datetime.now(timezone.utc)
+        actor_label = _actor_label(actor)
+
+        doc = {
+            "companyId": cid,
+            "contractNumber": contract_number,
+            "title": (payload.get("title") or safe_filename.rsplit(".", 1)[0]).strip(),
+            "category": category,
+            "status": "draft",
+            "sourceType": "uploaded_pdf",
+            "uploadedFileName": safe_filename,
+            "uploadedFileSize": len(pdf_bytes),
+            "uploadedFileSha256": pdf_sha,
+            "templateId": None,
+            "dealId": _oid(payload.get("dealId")),
+            "quotationId": _oid(payload.get("quotationId")),
+            "partnerId": _oid(payload.get("partnerId")),
+            "parentContractId": None,
+            "counterpartyName": counterparty_name,
+            "counterpartyCompany": (payload.get("counterpartyCompany") or counterparty_name).strip(),
+            "counterpartyEmail": counterparty_email,
+            "currency": currency,
+            "contractValue": val,
+            "startDate": start_date,
+            "endDate": end_date,
+            "autoRenew": bool(payload.get("autoRenew", False)),
+            "renewalNoticeDays": int(payload.get("renewalNoticeDays") or 30),
+            "renderedHtml": "",
+            "documentSha256": _compute_doc_sha256(contract_number, pdf_sha, signers),
+            "signers": signers,
+            "auditTrail": [
+                {"at": now, "actor": actor_label, "event": f"Uploaded PDF contract ({safe_filename})", "ip": ip}
+            ],
+            "createdBy": str(actor.get("_id") or actor.get("id") or ""),
+            "deletedAt": None,
+            "createdAt": now,
+            "updatedAt": now,
+        }
+        res = await self.db[CONTRACTS_COLLECTION].insert_one(doc)
+        doc["_id"] = res.inserted_id
+
+        await self.db[CONTRACT_FILES_COLLECTION].insert_one({
+            "companyId": cid,
+            "contractId": res.inserted_id,
+            "filename": safe_filename,
+            "contentType": "application/pdf",
+            "sizeBytes": len(pdf_bytes),
+            "sha256": pdf_sha,
+            "data": pdf_bytes,
+            "createdAt": now,
+        })
+        return _serialize_contract(doc)
+
     async def create_from_quotation(
         self,
         company_id: Any,
@@ -845,6 +978,9 @@ class ContractService:
                 "startDate": doc.get("startDate"),
                 "endDate": doc.get("endDate"),
                 "renderedHtml": doc.get("renderedHtml") or "",
+                "sourceType": doc.get("sourceType") or "template",
+                "hasUploadedPdf": (doc.get("sourceType") == "uploaded_pdf"),
+                "uploadedFileName": doc.get("uploadedFileName"),
                 "documentSha256": doc.get("documentSha256"),
             },
             "signer": _serialize_signer(signer),
@@ -888,7 +1024,8 @@ class ContractService:
 
         all_signed = all(s.get("status") == "signed" for s in signers)
         new_status = "signed" if all_signed else "partially_signed"
-        new_sha = _compute_doc_sha256(doc["contractNumber"], doc.get("renderedHtml") or "", signers)
+        content_seed = doc.get("uploadedFileSha256") or doc.get("renderedHtml") or ""
+        new_sha = _compute_doc_sha256(doc["contractNumber"], content_seed, signers)
 
         audit_events = [
             {"at": now, "actor": signer["email"], "event": f"Signed electronically ({signature_type})", "ip": ip}
@@ -941,9 +1078,38 @@ class ContractService:
         )
         return {"declined": True, "contractStatus": "declined"}
 
+    async def _load_source_pdf(self, contract_oid: ObjectId) -> Optional[bytes]:
+        file_doc = await self.db[CONTRACT_FILES_COLLECTION].find_one({"contractId": contract_oid})
+        if not file_doc:
+            return None
+        data = file_doc.get("data")
+        return bytes(data) if data else None
+
+    async def get_source_pdf_bytes(self, company_id: Any, contract_id: str) -> Tuple[bytes, str]:
+        cid, ctid = _oid(company_id), _oid(contract_id)
+        if not cid or not ctid:
+            raise AppException(400, "Invalid contract ID")
+        doc = await self.db[CONTRACTS_COLLECTION].find_one({"_id": ctid, "companyId": cid, "deletedAt": None})
+        if not doc or doc.get("sourceType") != "uploaded_pdf":
+            raise AppException(404, "Uploaded PDF not found for this contract")
+        raw = await self._load_source_pdf(ctid)
+        if not raw:
+            raise AppException(404, "Uploaded PDF file not found")
+        return raw, doc.get("uploadedFileName") or f"{doc['contractNumber']}.pdf"
+
+    async def get_public_source_pdf_bytes(self, raw_token: str) -> Tuple[bytes, str]:
+        doc, _ = await self._find_by_signing_token(raw_token)
+        if doc.get("sourceType") != "uploaded_pdf":
+            raise AppException(404, "Uploaded PDF not found for this contract")
+        raw = await self._load_source_pdf(doc["_id"])
+        if not raw:
+            raise AppException(404, "Uploaded PDF file not found")
+        return raw, doc.get("uploadedFileName") or f"{doc['contractNumber']}.pdf"
+
     async def get_pdf_bytes(self, company_id: Any, company_name: str, contract_id: str) -> Tuple[bytes, str]:
         doc = await self.get_contract(company_id, contract_id)
-        pdf_bytes = build_contract_pdf(doc, company_name=company_name)
+        source_pdf = await self._load_source_pdf(_oid(contract_id)) if doc.get("hasUploadedPdf") else None
+        pdf_bytes = build_contract_pdf(doc, company_name=company_name, source_pdf_bytes=source_pdf)
         filename = f"{doc['contractNumber']}.pdf"
         return pdf_bytes, filename
 
@@ -952,7 +1118,8 @@ class ContractService:
         company = await self.db["companies"].find_one({"_id": doc["companyId"]}, {"companyName": 1})
         company_name = (company or {}).get("companyName") or "Company"
         serialized = _serialize_contract(doc, include_signature_images=True)
-        pdf_bytes = build_contract_pdf(serialized, company_name=company_name)
+        source_pdf = await self._load_source_pdf(doc["_id"]) if serialized.get("hasUploadedPdf") else None
+        pdf_bytes = build_contract_pdf(serialized, company_name=company_name, source_pdf_bytes=source_pdf)
         return pdf_bytes, f"{serialized['contractNumber']}.pdf"
 
 

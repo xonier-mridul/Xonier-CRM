@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import {
   Check, CheckCircle2, Clock, Copy, Download, Eye, FileSignature, FileText,
-  LoaderCircle, Plus, RefreshCw, Search, Send, Trash2, X,
+  LoaderCircle, Plus, RefreshCw, Search, Send, Trash2, Upload, X,
 } from "lucide-react";
 import api from "@/src/lib/axios";
 import PageHeader from "@/src/components/common/PageHeader";
@@ -32,6 +32,8 @@ interface ContractItem {
   contractValue: number;
   startDate?: string;
   endDate?: string;
+  hasUploadedPdf?: boolean;
+  uploadedFileName?: string | null;
   signers: ContractSigner[];
   createdAt: string;
 }
@@ -84,6 +86,8 @@ export default function ContractsPage() {
 
   // Create modal
   const [showCreate, setShowCreate] = useState(false);
+  const [createMode, setCreateMode] = useState<"template" | "upload_pdf">("template");
+  const [pdfFile, setPdfFile] = useState<File | null>(null);
   const [creating, setCreating] = useState(false);
   const [form, setForm] = useState({
     title: "",
@@ -136,23 +140,48 @@ export default function ContractsPage() {
       toast.error("Please fill in title, signer name, and signer email");
       return;
     }
+    if (createMode === "upload_pdf" && !pdfFile) {
+      toast.error("Please select a PDF file to upload");
+      return;
+    }
     setCreating(true);
     try {
-      const res = await api.post("/contracts", {
-        title: form.title.trim(),
-        category: form.category,
-        templateId: form.templateId || undefined,
-        counterpartyName: form.counterpartyName.trim(),
-        counterpartyCompany: form.counterpartyCompany.trim() || form.counterpartyName.trim(),
-        counterpartyEmail: form.counterpartyEmail.trim(),
-        currency: form.currency,
-        contractValue: Number(form.contractValue) || 0,
-        startDate: form.startDate,
-        endDate: form.endDate,
-        autoRenew: form.autoRenew,
-      });
-      const created: ContractItem = res.data.data;
+      let created: ContractItem;
+      if (createMode === "upload_pdf" && pdfFile) {
+        const fd = new FormData();
+        fd.append("file", pdfFile);
+        fd.append("title", form.title.trim());
+        fd.append("category", form.category);
+        fd.append("counterpartyName", form.counterpartyName.trim());
+        fd.append("counterpartyCompany", form.counterpartyCompany.trim() || form.counterpartyName.trim());
+        fd.append("counterpartyEmail", form.counterpartyEmail.trim());
+        fd.append("currency", form.currency);
+        fd.append("contractValue", String(Number(form.contractValue) || 0));
+        fd.append("startDate", form.startDate);
+        fd.append("endDate", form.endDate);
+        fd.append("autoRenew", String(form.autoRenew));
+        const res = await api.post("/contracts/upload-pdf", fd, {
+          headers: { "Content-Type": "multipart/form-data" },
+        });
+        created = res.data.data;
+      } else {
+        const res = await api.post("/contracts", {
+          title: form.title.trim(),
+          category: form.category,
+          templateId: form.templateId || undefined,
+          counterpartyName: form.counterpartyName.trim(),
+          counterpartyCompany: form.counterpartyCompany.trim() || form.counterpartyName.trim(),
+          counterpartyEmail: form.counterpartyEmail.trim(),
+          currency: form.currency,
+          contractValue: Number(form.contractValue) || 0,
+          startDate: form.startDate,
+          endDate: form.endDate,
+          autoRenew: form.autoRenew,
+        });
+        created = res.data.data;
+      }
       setShowCreate(false);
+      setPdfFile(null);
       if (form.sendImmediately) {
         const sendRes = await api.post(`/contracts/${created.id}/send`);
         setSentLinks(sendRes.data?.data?.signingLinks ?? []);
@@ -442,38 +471,122 @@ export default function ContractsPage() {
             </div>
 
             <div className="flex-1 space-y-4 overflow-y-auto p-6">
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200">
-                  Template
-                  <select
-                    className="mt-1 h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm dark:border-slate-700 dark:bg-slate-950"
-                    value={form.templateId}
-                    onChange={(e) => {
-                      const tpl = templates.find((t) => t.id === e.target.value);
-                      setForm((prev) => ({
-                        ...prev,
-                        templateId: e.target.value,
-                        category: tpl?.category || prev.category,
-                        title: prev.title || (tpl ? tpl.name : ""),
-                      }));
-                    }}
-                  >
-                    {templates.map((t) => (
-                      <option key={t.id} value={t.id}>{t.name}</option>
-                    ))}
-                  </select>
-                </label>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200">
-                  Contract Title *
-                  <input
-                    required
-                    className="mt-1 h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm dark:border-slate-700 dark:bg-slate-950"
-                    placeholder="e.g. Annual SaaS MSA — Acme"
-                    value={form.title}
-                    onChange={(e) => setForm({ ...form, title: e.target.value })}
-                  />
-                </label>
+              {/* Source mode toggle: Template vs Upload PDF */}
+              <div className="grid grid-cols-2 gap-2 rounded-xl border border-slate-200 bg-slate-100 p-1 dark:border-slate-700 dark:bg-slate-800">
+                <button
+                  type="button"
+                  onClick={() => setCreateMode("template")}
+                  className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold transition ${
+                    createMode === "template"
+                      ? "bg-white text-teal-700 shadow-xs dark:bg-slate-900 dark:text-teal-300"
+                      : "text-slate-600 dark:text-slate-300"
+                  }`}
+                >
+                  <FileText size={14} /> From Template
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCreateMode("upload_pdf")}
+                  className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold transition ${
+                    createMode === "upload_pdf"
+                      ? "bg-white text-teal-700 shadow-xs dark:bg-slate-900 dark:text-teal-300"
+                      : "text-slate-600 dark:text-slate-300"
+                  }`}
+                >
+                  <Upload size={14} /> Upload PDF
+                </button>
               </div>
+
+              {createMode === "upload_pdf" ? (
+                <div className="space-y-3">
+                  <label className="flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-teal-300 bg-teal-50/40 px-4 py-5 text-center transition hover:bg-teal-50 dark:border-teal-800 dark:bg-teal-950/20">
+                    <Upload size={20} className="mb-1.5 text-teal-600" />
+                    <span className="text-xs font-semibold text-slate-800 dark:text-slate-100">
+                      {pdfFile ? pdfFile.name : "Click to select your PDF contract (max 10 MB)"}
+                    </span>
+                    <span className="mt-0.5 text-[11px] text-slate-500">
+                      {pdfFile
+                        ? `${(pdfFile.size / 1024).toFixed(1)} KB · Ready to upload`
+                        : "Signer will view this exact PDF & receive a merged signed PDF with Audit Certificate"}
+                    </span>
+                    <input
+                      type="file"
+                      accept="application/pdf,.pdf"
+                      className="hidden"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0] || null;
+                        if (f && f.size > 10 * 1024 * 1024) {
+                          toast.error("PDF must be 10 MB or smaller");
+                          return;
+                        }
+                        setPdfFile(f);
+                        if (f && !form.title.trim()) {
+                          setForm((prev) => ({ ...prev, title: f.name.replace(/\.pdf$/i, "") }));
+                        }
+                      }}
+                    />
+                  </label>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                      Contract Title *
+                      <input
+                        required
+                        className="mt-1 h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm dark:border-slate-700 dark:bg-slate-950"
+                        placeholder="e.g. Client NDA — Acme"
+                        value={form.title}
+                        onChange={(e) => setForm({ ...form, title: e.target.value })}
+                      />
+                    </label>
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                      Category
+                      <select
+                        className="mt-1 h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm dark:border-slate-700 dark:bg-slate-950"
+                        value={form.category}
+                        onChange={(e) => setForm({ ...form, category: e.target.value })}
+                      >
+                        <option value="client_msa">Client MSA / SOW</option>
+                        <option value="nda">NDA</option>
+                        <option value="referral_partner">Referral Partner Agreement</option>
+                        <option value="channel_partner">Channel Partner Agreement</option>
+                        <option value="renewal">Renewal</option>
+                      </select>
+                    </label>
+                  </div>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                    Template
+                    <select
+                      className="mt-1 h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm dark:border-slate-700 dark:bg-slate-950"
+                      value={form.templateId}
+                      onChange={(e) => {
+                        const tpl = templates.find((t) => t.id === e.target.value);
+                        setForm((prev) => ({
+                          ...prev,
+                          templateId: e.target.value,
+                          category: tpl?.category || prev.category,
+                          title: prev.title || (tpl ? tpl.name : ""),
+                        }));
+                      }}
+                    >
+                      {templates.map((t) => (
+                        <option key={t.id} value={t.id}>{t.name}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                    Contract Title *
+                    <input
+                      required
+                      className="mt-1 h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm dark:border-slate-700 dark:bg-slate-950"
+                      placeholder="e.g. Annual SaaS MSA — Acme"
+                      value={form.title}
+                      onChange={(e) => setForm({ ...form, title: e.target.value })}
+                    />
+                  </label>
+                </div>
+              )}
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200">

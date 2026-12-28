@@ -303,6 +303,7 @@ const LeadContent = (): JSX.Element => {
   const activeLeadLoadingSequence = useRef(0);
   const [leadData, setLeadData] = useState<Lead[]>([]);
   const [wonLeadData, setWonLeadData] = useState<Lead[]>([]);
+  const [totalWonLeads, setTotalWonLeads] = useState<number>(0);
   const [lostLeadData, setLostLeadData] = useState<Lead[]>([]);
   const [assignedLeadData, setAssignedLeadData] = useState<Lead[]>([]);
   const [err, setErr] = useState<string[] | string>("");
@@ -534,6 +535,7 @@ const LeadContent = (): JSX.Element => {
       if (result.status === 200) {
         const data = result.data.data;
         setLeadData(data.data);
+        setTotalLeads(Number(data.total ?? data.data?.length ?? 0));
         if (!allPages) {
           setCurrentPage(Number(data.page));
           setPageLimit(Number(data.limit));
@@ -581,6 +583,7 @@ const LeadContent = (): JSX.Element => {
       if (result.status === 200) {
         const data = result.data.data;
         setWonLeadData(data.data);
+        setTotalWonLeads(Number(data.total ?? data.data?.length ?? 0));
         if (!allPages) {
           setWonCurrentPage(Number(data.page));
           setWonPageLimit(Number(data.limit));
@@ -1863,14 +1866,14 @@ const isIndeterminate =
             <div className="flex items-center gap-2 ">
               <TabsButton
                 btnTxt={t("all_leads")}
-                dataLen={leadData.length}
+                dataLen={totalLeads ?? leadData.length}
                 no={TAB.ALL}
                 currentVal={currentTab}
                 onClickEvent={() => setCurrentTab(TAB.ALL)}
               />
               <TabsButton
                 btnTxt="Final leads"
-                dataLen={wonLeadData.length}
+                dataLen={totalWonLeads}
                 no={TAB.WON}
                 currentVal={currentTab}
                 onClickEvent={() => handleTabs(TAB.WON)}

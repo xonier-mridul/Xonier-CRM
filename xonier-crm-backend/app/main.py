@@ -58,6 +58,9 @@ from app.routes.crm_reports_route import router as crm_reports_route
 from app.routes.sales_kpa_route import router as sales_kpa_route
 from app.routes.contract_route import router as contract_router, public_router as public_sign_router
 from app.services.contract_service import check_contract_renewals
+from app.routes.client_subscription_route import router as client_subscription_router
+from app.services.client_subscription_service import check_subscription_renewals
+from app.routes.project_route import router as project_router
 from app.routes.lead_status_route import router as lead_status_route
 from app.routes.task_route import router as task_route
 from app.routes.next_action_route import router as next_action_route
@@ -145,6 +148,14 @@ async def lifespan(app: FastAPI):
         check_contract_renewals,
         trigger=IntervalTrigger(hours=6),
         id="contract_renewal_job",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+    notification_scheduler.add_job(
+        check_subscription_renewals,
+        trigger=IntervalTrigger(hours=6),
+        id="subscription_renewal_job",
         replace_existing=True,
         max_instances=1,
         coalesce=True,
@@ -280,6 +291,8 @@ app.include_router(public_ticket_router, prefix="/api/public/tickets", tags=["Pu
 app.include_router(referral_admin_router, prefix="/api/referral", tags=["Referral Program"])
 app.include_router(referral_partner_router, prefix="/api/partner", tags=["Partner Portal"])
 app.include_router(referral_public_router, prefix="/api/public/referral", tags=["Public Referral"])
+app.include_router(client_subscription_router, prefix="/api/client-subscriptions", tags=["Client Subscriptions & Renewals"])
+app.include_router(project_router, prefix="/api/projects", tags=["Projects & Timesheets"])
 
 app.add_exception_handler(HTTPException, http_exception_handler)
 app.add_exception_handler(AppException, app_exception_handler)

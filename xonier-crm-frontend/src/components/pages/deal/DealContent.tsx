@@ -65,6 +65,9 @@ const DealContent = (): JSX.Element => {
   const [totalPages, setTotalPages] = useState<number>(1);
   const [totalWonPages, setTotalWonPages] = useState<number>(1);
   const [totalLostPages, setTotalLostPages] = useState<number>(1);
+  const [totalDeals, setTotalDeals] = useState<number>(0);
+  const [totalWonDeals, setTotalWonDeals] = useState<number>(0);
+  const [totalLostDeals, setTotalLostDeals] = useState<number>(0);
   const [currentTab, setCurrentTab] = useState<number>(1);
   const [searchVal, setSearchVal] = useState<string>("");
   const [inputVal, setInputVal] = useState<string>("");
@@ -222,6 +225,7 @@ const DealContent = (): JSX.Element => {
         setCurrentPage(Number(data.page));
         setPageLimit(Number(data.limit));
         setTotalPages(Number(data.totalPages));
+        setTotalDeals(Number(data.total ?? data.data?.length ?? 0));
       }
     } catch (error) {
       process.env.NEXT_PUBLIC_ENV === "development" && console.error(error);
@@ -248,6 +252,7 @@ const DealContent = (): JSX.Element => {
         setWonCurrentPage(Number(data.page));
         setWonPageLimit(Number(data.limit));
         setTotalWonPages(Number(data.totalPages));
+        setTotalWonDeals(Number(data.total ?? data.data?.length ?? 0));
       }
     } catch (error) {
       process.env.NEXT_PUBLIC_ENV === "development" && console.error(error);
@@ -274,6 +279,7 @@ const DealContent = (): JSX.Element => {
         setLostCurrentPage(Number(data.page));
         setLostPageLimit(Number(data.limit));
         setTotalLostPages(Number(data.totalPages));
+        setTotalLostDeals(Number(data.total ?? data.data?.length ?? 0));
       }
     } catch (error) {
       process.env.NEXT_PUBLIC_ENV === "development" && console.error(error);
@@ -362,8 +368,13 @@ const DealContent = (): JSX.Element => {
   }, [currentTab]);
 
 
-  // Base data for the active tab
-  const baseDealData = currentTab === 1 ? dealData : currentTab === 2 ? wonDealData : lostDealData;
+  // Base data for the active tab (strictly guard closed tabs against stray stages)
+  const baseDealData =
+    currentTab === 1
+      ? dealData
+      : currentTab === 2
+        ? wonDealData.filter((d) => ["won", "closed_won"].includes(String(d.dealStage || "").toLowerCase()))
+        : lostDealData.filter((d) => ["lost", "closed_lost"].includes(String(d.dealStage || "").toLowerCase()));
 
   const handleStageChange = async (
     dealId: string,
@@ -441,15 +452,15 @@ useEffect(() => {
         <div className="grid w-full grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
           <div className="flex items-center gap-3 rounded-xl border border-cyan-100 bg-gradient-to-br from-cyan-50 to-sky-50 p-4 dark:border-cyan-800/40 dark:from-cyan-900/20 dark:to-sky-900/20">
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-cyan-100 dark:bg-cyan-900/40"><TbChartBar className="text-cyan-600 dark:text-cyan-400" size={20} /></div>
-            <div><p className="text-[11px] font-semibold uppercase tracking-wide text-cyan-600 dark:text-cyan-400">All Deals</p><p className="text-lg font-bold text-slate-800 dark:text-white">{dealData.length}</p></div>
+            <div><p className="text-[11px] font-semibold uppercase tracking-wide text-cyan-600 dark:text-cyan-400">All Deals</p><p className="text-lg font-bold text-slate-800 dark:text-white">{totalDeals}</p></div>
           </div>
           <div className="flex items-center gap-3 rounded-xl border border-emerald-100 bg-gradient-to-br from-emerald-50 to-green-50 p-4 dark:border-emerald-800/40 dark:from-emerald-900/20 dark:to-green-900/20">
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-emerald-100 dark:bg-emerald-900/40"><FiCheckCircle className="text-emerald-600 dark:text-emerald-400" size={20} /></div>
-            <div><p className="text-[11px] font-semibold uppercase tracking-wide text-emerald-600 dark:text-emerald-400">Won Deals</p><p className="text-lg font-bold text-slate-800 dark:text-white">{wonDealData.length}</p></div>
+            <div><p className="text-[11px] font-semibold uppercase tracking-wide text-emerald-600 dark:text-emerald-400">Won Deals</p><p className="text-lg font-bold text-slate-800 dark:text-white">{totalWonDeals}</p></div>
           </div>
           <div className="flex items-center gap-3 rounded-xl border border-rose-100 bg-gradient-to-br from-rose-50 to-red-50 p-4 dark:border-rose-800/40 dark:from-rose-900/20 dark:to-red-900/20">
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-rose-100 dark:bg-rose-900/40"><FiXCircle className="text-rose-600 dark:text-rose-400" size={20} /></div>
-            <div><p className="text-[11px] font-semibold uppercase tracking-wide text-rose-600 dark:text-rose-400">Lost Deals</p><p className="text-lg font-bold text-slate-800 dark:text-white">{lostDealData.length}</p></div>
+            <div><p className="text-[11px] font-semibold uppercase tracking-wide text-rose-600 dark:text-rose-400">Lost Deals</p><p className="text-lg font-bold text-slate-800 dark:text-white">{totalLostDeals}</p></div>
           </div>
           <FollowUpCountCard entity="deal" dateFilter={dateFilter} />
         </div>
@@ -519,7 +530,7 @@ useEffect(() => {
             <li>
               <TabsButton
                 btnTxt="All Deals"
-                dataLen={dealData.length}
+                dataLen={totalDeals}
                 no={1}
                 currentVal={currentTab}
                 onClickEvent={() => setCurrentTab(1)}
@@ -528,7 +539,7 @@ useEffect(() => {
             <li>
               <TabsButton
                 btnTxt="Won Deals"
-                dataLen={wonDealData.length}
+                dataLen={totalWonDeals}
                 no={2}
                 currentVal={currentTab}
                 onClickEvent={() => handleTabs(2)}
@@ -537,7 +548,7 @@ useEffect(() => {
             <li>
               <TabsButton
                 btnTxt="Lost Deals"
-                dataLen={lostDealData.length}
+                dataLen={totalLostDeals}
                 no={3}
                 currentVal={currentTab}
                 onClickEvent={() => handleTabs(3)}

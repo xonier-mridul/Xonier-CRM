@@ -183,6 +183,7 @@ const TaskListPage = (): JSX.Element => {
   const [currentPage, setCurrentPage] = useState(1);
   const [pageLimit] = useState(10);
   const [totalCount, setTotalCount] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
   const [isLoading, setIsLoading] = useState(false);
   const [isCatLoading, setIsCatLoading] = useState(false)
   const [deleting, setDeleting] = useState(false);
@@ -392,8 +393,8 @@ const fetchTaskAll = useCallback(async (silent = false) => {
     if (!silent) setIsLoading(true);
     try {
       const res = await TaskService.getAll({
-        currentPage,
-        pageLimit: viewMode === "board" ? 500 : pageLimit,
+        currentPage: viewMode === "board" ? 1 : currentPage,
+        pageLimit: viewMode === "board" ? 2000 : pageLimit,
         status: filterStatus || undefined,
         priority: filterPriority || undefined,
         category: filtrCategory.length > 0 ? filtrCategory.join(",") : undefined,
@@ -406,7 +407,8 @@ const fetchTaskAll = useCallback(async (silent = false) => {
         const d = res.data?.data || {};
         const tasks: TaskItem[] = d.data ?? [];
         setTaskData(tasks);
-        setTotalCount(tasks.length);
+        setTotalCount(Number(d.total ?? tasks.length));
+        setTotalPages(Math.max(1, Number(d.totalPages ?? 1)));
       }
     } catch (e) {
       process.env.NEXT_PUBLIC_ENV === "development" && console.error(e);
@@ -982,7 +984,9 @@ const fetchTaskAll = useCallback(async (silent = false) => {
 
               <div className="px-5 py-3.5 bg-slate-50/80 dark:bg-slate-900 border-t border-slate-200/80 dark:border-slate-800 flex items-center justify-between">
                 <span className="text-xs text-slate-500 dark:text-slate-400">
-                  {t("showing_page")} <span className="font-semibold text-slate-800 dark:text-slate-200">{currentPage}</span> {t("of")} <span className="font-semibold text-slate-800 dark:text-slate-200">{totalCount}</span>
+                  {t("showing_page")} <span className="font-semibold text-slate-800 dark:text-slate-200">{currentPage}</span> {t("of")} <span className="font-semibold text-slate-800 dark:text-slate-200">{totalPages}</span>
+                  {" · "}
+                  <span className="font-semibold text-slate-800 dark:text-slate-200">{totalCount}</span> {t("total_tasks")}
                 </span>
                 <div className="flex items-center gap-2">
                   <button
@@ -996,7 +1000,7 @@ const fetchTaskAll = useCallback(async (silent = false) => {
                   <span className="text-xs text-slate-600 dark:text-slate-400 font-medium px-1 tabular-nums">{currentPage}</span>
                   <button
                     type="button"
-                    disabled={currentPage >= totalCount || isLoading}
+                    disabled={currentPage >= totalPages || isLoading}
                     onClick={() => setCurrentPage((p) => p + 1)}
                     className="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 dark:text-slate-300 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700/60 disabled:opacity-40 disabled:cursor-not-allowed transition shadow-2xs cursor-pointer"
                   >

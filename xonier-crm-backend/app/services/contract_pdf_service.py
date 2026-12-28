@@ -5,7 +5,7 @@ import base64
 import html
 import io
 import re
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
@@ -55,120 +55,28 @@ def _decode_signature_image(data_url: str) -> io.BytesIO | None:
         return None
 
 
-def build_contract_pdf(contract: Dict[str, Any], company_name: str = "Company") -> bytes:
-    """Render a clean PDF containing the contract body + tamper-evident E-Signature Certificate."""
-    buf = io.BytesIO()
-    doc = SimpleDocTemplate(
-        buf,
-        pagesize=A4,
-        leftMargin=18 * mm,
-        rightMargin=18 * mm,
-        topMargin=18 * mm,
-        bottomMargin=18 * mm,
-        title=contract.get("title") or "Contract",
-    )
-    styles = getSampleStyleSheet()
-    title_style = ParagraphStyle(
-        "ContractTitle",
-        parent=styles["Heading1"],
-        fontSize=17,
-        leading=21,
-        textColor=colors.HexColor("#0f172a"),
-        spaceAfter=4,
-    )
-    sub_style = ParagraphStyle(
-        "ContractSub",
-        parent=styles["Normal"],
-        fontSize=9,
-        leading=13,
-        textColor=colors.HexColor("#475569"),
-        spaceAfter=10,
-    )
-    h2_style = ParagraphStyle(
-        "SectionHeading",
-        parent=styles["Heading2"],
-        fontSize=12,
-        leading=16,
-        textColor=colors.HexColor("#0f766e"),
-        spaceBefore=12,
-        spaceAfter=6,
-    )
-    body_style = ParagraphStyle(
-        "ContractBody",
-        parent=styles["Normal"],
-        fontSize=9.5,
-        leading=14,
-        textColor=colors.HexColor("#1e293b"),
-        spaceAfter=6,
-    )
-    mono_style = ParagraphStyle(
-        "Mono",
-        parent=styles["Normal"],
-        fontName="Courier",
-        fontSize=8,
-        leading=11,
-        textColor=colors.HexColor("#334155"),
-    )
-    sig_typed_style = ParagraphStyle(
-        "TypedSig",
-        parent=styles["Normal"],
-        fontName="Times-Italic",
-        fontSize=18,
-        leading=22,
-        textColor=colors.HexColor("#0f172a"),
-    )
-
-    story: List[Any] = []
-
-    # Header
-    story.append(Paragraph(_safe_text(contract.get("title") or "Agreement"), title_style))
-    meta_line = (
-        f"<b>{_safe_text(contract.get('contractNumber'))}</b> &nbsp;·&nbsp; "
-        f"{_safe_text(company_name)} &nbsp;·&nbsp; "
-        f"Status: <b>{_safe_text(str(contract.get('status', 'draft')).upper().replace('_', ' '))}</b>"
-    )
-    story.append(Paragraph(meta_line, sub_style))
-
-    # Key Commercial Summary Table
-    currency = contract.get("currency") or "USD"
-    val = contract.get("contractValue")
-    val_str = f"{currency} {float(val):,.2f}" if val is not None else "—"
-    meta_rows = [
-        ["Counterparty", _safe_text(contract.get("counterpartyName") or "—"), "Contract Value", _safe_text(val_str)],
-        ["Category", _safe_text(str(contract.get("category") or "client_msa").replace("_", " ").title()),
-         "Effective Term", f"{_safe_text(contract.get('startDate') or '—')} to {_safe_text(contract.get('endDate') or '—')}"],
-    ]
-    meta_table = Table(meta_rows, colWidths=[30 * mm, 60 * mm, 30 * mm, 54 * mm])
-    meta_table.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (0, -1), colors.HexColor("#f1f5f9")),
-        ("BACKGROUND", (2, 0), (2, -1), colors.HexColor("#f1f5f9")),
-        ("TEXTCOLOR", (0, 0), (-1, -1), colors.HexColor("#1e293b")),
-        ("FONTNAME", (0, 0), (0, -1), "Helvetica-Bold"),
-        ("FONTNAME", (2, 0), (2, -1), "Helvetica-Bold"),
-        ("FONTSIZE", (0, 0), (-1, -1), 8.5),
-        ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#cbd5e1")),
-        ("TOPPADDING", (0, 0), (-1, -1), 5),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
-        ("LEFTPADDING", (0, 0), (-1, -1), 6),
-        ("RIGHTPADDING", (0, 0), (-1, -1), 6),
-    ]))
-    story.append(meta_table)
-    story.append(Spacer(1, 8))
-    story.append(HRFlowable(width="100%", thickness=0.7, color=colors.HexColor("#cbd5e1")))
-    story.append(Spacer(1, 8))
-
-    # Contract Body
-    body_html = contract.get("renderedHtml") or contract.get("bodyHtml") or ""
-    for line in _strip_html_to_paragraphs(body_html):
-        story.append(Paragraph(_safe_text(line), body_style))
-
-    # Page 2: Electronic Signature & Audit Certificate
-    story.append(PageBreak())
+def _append_certificate_story(
+    story: List[Any],
+    contract: Dict[str, Any],
+    company_name: str,
+    styles: Any,
+    title_style: ParagraphStyle,
+    sub_style: ParagraphStyle,
+    h2_style: ParagraphStyle,
+    body_style: ParagraphStyle,
+    mono_style: ParagraphStyle,
+    sig_typed_style: ParagraphStyle,
+) -> None:
     story.append(Paragraph("Electronic Signature &amp; Audit Certificate", title_style))
     story.append(Paragraph(
         f"Contract <b>{_safe_text(contract.get('contractNumber'))}</b> · Issued by {_safe_text(company_name)}",
         sub_style,
     ))
+    if contract.get("uploadedFileName"):
+        story.append(Paragraph(
+            f"<b>Source Document:</b> {_safe_text(contract.get('uploadedFileName'))}",
+            sub_style,
+        ))
     sha = contract.get("documentSha256") or "Pending finalization"
     story.append(Paragraph(f"<b>Document Integrity SHA-256:</b> {_safe_text(sha)}", mono_style))
     story.append(Spacer(1, 10))
@@ -260,6 +168,172 @@ def build_contract_pdf(contract: Dict[str, Any], company_name: str = "Company") 
             ("LEFTPADDING", (0, 0), (-1, -1), 5),
         ]))
         story.append(audit_table)
+
+
+def _merge_source_and_certificate_pdf(source_pdf_bytes: bytes, cert_pdf_bytes: bytes) -> bytes:
+    from pypdf import PdfReader, PdfWriter
+
+    writer = PdfWriter()
+    src_reader = PdfReader(io.BytesIO(source_pdf_bytes))
+    for page in src_reader.pages:
+        writer.add_page(page)
+    cert_reader = PdfReader(io.BytesIO(cert_pdf_bytes))
+    for page in cert_reader.pages:
+        writer.add_page(page)
+    out = io.BytesIO()
+    writer.write(out)
+    return out.getvalue()
+
+
+def build_contract_pdf(
+    contract: Dict[str, Any],
+    company_name: str = "Company",
+    source_pdf_bytes: Optional[bytes] = None,
+) -> bytes:
+    """Render a clean PDF containing either:
+    - Original uploaded PDF pages + appended Electronic Signature & Audit Certificate page, OR
+    - HTML-rendered contract body + Electronic Signature & Audit Certificate page.
+    """
+    buf = io.BytesIO()
+    doc = SimpleDocTemplate(
+        buf,
+        pagesize=A4,
+        leftMargin=18 * mm,
+        rightMargin=18 * mm,
+        topMargin=18 * mm,
+        bottomMargin=18 * mm,
+        title=contract.get("title") or "Contract",
+    )
+    styles = getSampleStyleSheet()
+    title_style = ParagraphStyle(
+        "ContractTitle",
+        parent=styles["Heading1"],
+        fontSize=17,
+        leading=21,
+        textColor=colors.HexColor("#0f172a"),
+        spaceAfter=4,
+    )
+    sub_style = ParagraphStyle(
+        "ContractSub",
+        parent=styles["Normal"],
+        fontSize=9,
+        leading=13,
+        textColor=colors.HexColor("#475569"),
+        spaceAfter=10,
+    )
+    h2_style = ParagraphStyle(
+        "SectionHeading",
+        parent=styles["Heading2"],
+        fontSize=12,
+        leading=16,
+        textColor=colors.HexColor("#0f766e"),
+        spaceBefore=12,
+        spaceAfter=6,
+    )
+    body_style = ParagraphStyle(
+        "ContractBody",
+        parent=styles["Normal"],
+        fontSize=9.5,
+        leading=14,
+        textColor=colors.HexColor("#1e293b"),
+        spaceAfter=6,
+    )
+    mono_style = ParagraphStyle(
+        "Mono",
+        parent=styles["Normal"],
+        fontName="Courier",
+        fontSize=8,
+        leading=11,
+        textColor=colors.HexColor("#334155"),
+    )
+    sig_typed_style = ParagraphStyle(
+        "TypedSig",
+        parent=styles["Normal"],
+        fontName="Times-Italic",
+        fontSize=18,
+        leading=22,
+        textColor=colors.HexColor("#0f172a"),
+    )
+
+    if source_pdf_bytes:
+        cert_story: List[Any] = []
+        _append_certificate_story(
+            cert_story,
+            contract,
+            company_name,
+            styles,
+            title_style,
+            sub_style,
+            h2_style,
+            body_style,
+            mono_style,
+            sig_typed_style,
+        )
+        doc.build(cert_story)
+        cert_bytes = buf.getvalue()
+        try:
+            return _merge_source_and_certificate_pdf(source_pdf_bytes, cert_bytes)
+        except Exception:
+            return cert_bytes
+
+    story: List[Any] = []
+
+    # Header
+    story.append(Paragraph(_safe_text(contract.get("title") or "Agreement"), title_style))
+    meta_line = (
+        f"<b>{_safe_text(contract.get('contractNumber'))}</b> &nbsp;·&nbsp; "
+        f"{_safe_text(company_name)} &nbsp;·&nbsp; "
+        f"Status: <b>{_safe_text(str(contract.get('status', 'draft')).upper().replace('_', ' '))}</b>"
+    )
+    story.append(Paragraph(meta_line, sub_style))
+
+    # Key Commercial Summary Table
+    currency = contract.get("currency") or "USD"
+    val = contract.get("contractValue")
+    val_str = f"{currency} {float(val):,.2f}" if val is not None else "—"
+    meta_rows = [
+        ["Counterparty", _safe_text(contract.get("counterpartyName") or "—"), "Contract Value", _safe_text(val_str)],
+        ["Category", _safe_text(str(contract.get("category") or "client_msa").replace("_", " ").title()),
+         "Effective Term", f"{_safe_text(contract.get('startDate') or '—')} to {_safe_text(contract.get('endDate') or '—')}"],
+    ]
+    meta_table = Table(meta_rows, colWidths=[30 * mm, 60 * mm, 30 * mm, 54 * mm])
+    meta_table.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (0, -1), colors.HexColor("#f1f5f9")),
+        ("BACKGROUND", (2, 0), (2, -1), colors.HexColor("#f1f5f9")),
+        ("TEXTCOLOR", (0, 0), (-1, -1), colors.HexColor("#1e293b")),
+        ("FONTNAME", (0, 0), (0, -1), "Helvetica-Bold"),
+        ("FONTNAME", (2, 0), (2, -1), "Helvetica-Bold"),
+        ("FONTSIZE", (0, 0), (-1, -1), 8.5),
+        ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#cbd5e1")),
+        ("TOPPADDING", (0, 0), (-1, -1), 5),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+        ("LEFTPADDING", (0, 0), (-1, -1), 6),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 6),
+    ]))
+    story.append(meta_table)
+    story.append(Spacer(1, 8))
+    story.append(HRFlowable(width="100%", thickness=0.7, color=colors.HexColor("#cbd5e1")))
+    story.append(Spacer(1, 8))
+
+    # Contract Body
+    body_html = contract.get("renderedHtml") or contract.get("bodyHtml") or ""
+    for line in _strip_html_to_paragraphs(body_html):
+        story.append(Paragraph(_safe_text(line), body_style))
+
+    # Page 2: Electronic Signature & Audit Certificate
+    story.append(PageBreak())
+    _append_certificate_story(
+        story,
+        contract,
+        company_name,
+        styles,
+        title_style,
+        sub_style,
+        h2_style,
+        body_style,
+        mono_style,
+        sig_typed_style,
+    )
 
     doc.build(story)
     return buf.getvalue()
