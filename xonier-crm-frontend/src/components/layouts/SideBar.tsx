@@ -970,6 +970,19 @@ const canAccessReferralModule =
                         Projects &amp; Timesheets
                       </Link>
                     </li>}
+                    {hasFeature(FEATURES.CRM) && <li>
+                      <Link
+                        href="/customer-success"
+                        onClick={handleNavClick("/customer-success")}
+                        className={`${isActive("/customer-success")
+                          ? "dark:text-[#5aa8ba] text-[#01728e] border-l-2 bg-[#01728e]/10 dark:bg-[#01728e]/20 border-[#01728e] dark:border-[#5aa8ba]"
+                          : "border-l-2 border-transparent"
+                          } flex items-center gap-2.5 px-3 py-2 text-sm rounded-md hover:bg-cyan-600/5 transition-all`}
+                      >
+                        <SubDot />
+                        Customer Success
+                      </Link>
+                    </li>}
                     {(hasPermission(PERMISSIONS.readInvoice) &&  (hasFeature(FEATURES.CRM))) && <li>
                       <Link
                         href="/invoice"

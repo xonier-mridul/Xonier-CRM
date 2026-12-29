@@ -1,8 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import {
-  AlertTriangle, CalendarClock, CheckCircle2, DollarSign, FileCheck2,
+  AlertTriangle, BarChart3, CalendarClock, CheckCircle2, DollarSign, Download, FileCheck2,
   LoaderCircle, PauseCircle, Plus, Receipt, RefreshCw, Repeat, Search,
   TrendingUp, X, XCircle,
 } from "lucide-react";
@@ -55,12 +56,17 @@ interface Metrics {
   mrr: number;
   arr: number;
   tcv: number;
+  expansionMrr?: number;
+  contractionMrr?: number;
   churnedMrr: number;
   logoChurnRate: number;
   revenueRetentionRate: number;
+  nrr?: number;
   renewalsDue30d: number;
   renewalsDue90d: number;
   renewalValue90d: number;
+  churnByReason?: Array<{ reason: string; count: number; lostMrr: number }>;
+  monthlyForecast?: Array<{ month: string; label: string; projectedMrr: number }>;
 }
 
 interface SignedContractOption {
@@ -131,7 +137,7 @@ export default function SubscriptionsRenewalsPage() {
       const params: Record<string, string | number> = {};
       if (statusTab === "renewals_90") {
         params.renewalWindowDays = 90;
-      } else if (statusTab !== "all") {
+      } else if (!["all", "analytics"].includes(statusTab)) {
         params.status = statusTab;
       }
       if (search.trim()) params.search = search.trim();
@@ -249,19 +255,42 @@ export default function SubscriptionsRenewalsPage() {
     }
   }
 
+  async function handleExportCsv() {
+    try {
+      const res = await api.get("/client-subscriptions/export/csv", { responseType: "blob" });
+      const url = URL.createObjectURL(new Blob([res.data], { type: "text/csv" }));
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "subscriptions-renewals.csv";
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch {
+      toast.error("Could not export CSV");
+    }
+  }
+
   return (
     <main className="mx-auto max-w-[1600px] space-y-5 p-4 sm:p-6">
       <PageHeader
         title="Subscriptions & Renewals"
-        description="Recurring billing, 1–5 year contract tracking, renewal reminders, and investor MRR / ARR / churn metrics."
+        description="Recurring billing, 1–5 year contract tracking, renewal reminders, and investor MRR / ARR / NRR / churn metrics."
         actions={
-          <button
-            type="button"
-            onClick={openCreateModal}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-teal-600 px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-teal-700"
-          >
-            <Plus size={14} /> New Subscription
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleExportCsv}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+            >
+              <Download size={14} /> Export CSV
+            </button>
+            <button
+              type="button"
+              onClick={openCreateModal}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-teal-600 px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-teal-700"
+            >
+              <Plus size={14} /> New Subscription
+            </button>
+          </div>
         }
       />
 
@@ -315,11 +344,11 @@ export default function SubscriptionsRenewalsPage() {
 
         <div className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
           <div className="flex items-center justify-between text-xs font-semibold text-rose-600">
-            <span>Retention / Churn</span>
+            <span>NRR / Churn</span>
             <AlertTriangle size={14} />
           </div>
           <p className="mt-1.5 text-2xl font-bold tabular-nums text-slate-900 dark:text-white">
-            {metrics.revenueRetentionRate}%
+            {metrics.nrr ?? metrics.revenueRetentionRate}%
           </p>
           <p className="mt-0.5 text-[11px] text-rose-600">
             Logo churn: {metrics.logoChurnRate}% ({metrics.churnedCount} lost)
@@ -337,6 +366,7 @@ export default function SubscriptionsRenewalsPage() {
               { id: "renewals_90", label: `Upcoming Renewals (${metrics.renewalsDue90d})` },
               { id: "renewal_due", label: "Renewal Due" },
               { id: "cancelled", label: `Churned (${metrics.churnedCount})` },
+              { id: "analytics", label: "Investor Analytics" },
             ].map((t) => (
               <button
                 key={t.id}
@@ -367,6 +397,60 @@ export default function SubscriptionsRenewalsPage() {
           <div className="flex items-center justify-center gap-2 py-14 text-sm text-slate-500">
             <LoaderCircle size={18} className="animate-spin text-teal-600" /> Loading subscriptions...
           </div>
+        ) : statusTab === "analytics" ? (
+          <div className="space-y-6 p-5">
+            <div className="grid gap-4 lg:grid-cols-3">
+              {/* 12-Month Projected MRR Bar Chart */}
+              <div className="rounded-xl border border-slate-200 p-4 lg:col-span-2 dark:border-slate-800">
+                <h3 className="mb-4 flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-slate-600 dark:text-slate-300">
+                  <BarChart3 size={14} className="text-teal-600" /> 12-Month Projected Recurring Revenue (MRR)
+                </h3>
+                <div className="flex h-44 items-end gap-2">
+                  {(metrics.monthlyForecast || []).map((m) => {
+                    const maxVal = Math.max(1, ...(metrics.monthlyForecast || []).map((x) => x.projectedMrr));
+                    const hPct = Math.max(6, Math.round((m.projectedMrr / maxVal) * 100));
+                    return (
+                      <div key={m.month} className="flex flex-1 flex-col items-center gap-1">
+                        <span className="text-[10px] font-semibold tabular-nums text-slate-500">
+                          ${Math.round(m.projectedMrr / 1000)}k
+                        </span>
+                        <div className="w-full rounded-t-md bg-teal-500/85 transition hover:bg-teal-600" style={{ height: `${hPct}%` }} />
+                        <span className="text-[10px] text-slate-500">{m.label}</span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* MRR Waterfall + Churn Reasons */}
+              <div className="space-y-4">
+                <div className="rounded-xl border border-slate-200 p-4 text-xs dark:border-slate-800">
+                  <h3 className="mb-3 font-bold uppercase tracking-wide text-slate-600 dark:text-slate-300">MRR Movement</h3>
+                  <div className="space-y-2 tabular-nums">
+                    <div className="flex justify-between"><span>Active MRR</span><span className="font-bold">${metrics.mrr.toLocaleString()}</span></div>
+                    <div className="flex justify-between text-emerald-600"><span>+ Expansion MRR</span><span className="font-bold">+${(metrics.expansionMrr || 0).toLocaleString()}</span></div>
+                    <div className="flex justify-between text-amber-600"><span>− Contraction MRR</span><span className="font-bold">-${(metrics.contractionMrr || 0).toLocaleString()}</span></div>
+                    <div className="flex justify-between text-rose-600"><span>− Churned MRR</span><span className="font-bold">-${metrics.churnedMrr.toLocaleString()}</span></div>
+                  </div>
+                </div>
+                <div className="rounded-xl border border-slate-200 p-4 text-xs dark:border-slate-800">
+                  <h3 className="mb-3 font-bold uppercase tracking-wide text-slate-600 dark:text-slate-300">Churn by Reason</h3>
+                  {(metrics.churnByReason || []).length === 0 ? (
+                    <p className="text-slate-400">No churn recorded.</p>
+                  ) : (
+                    <div className="space-y-2">
+                      {(metrics.churnByReason || []).map((c) => (
+                        <div key={c.reason} className="flex items-center justify-between">
+                          <span>{c.reason} ({c.count})</span>
+                          <span className="font-semibold text-rose-600">-${c.lostMrr.toLocaleString()}/mo</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
         ) : items.length === 0 ? (
           <div className="py-14 text-center">
             <Repeat className="mx-auto mb-2 h-9 w-9 text-slate-300" />
@@ -393,7 +477,9 @@ export default function SubscriptionsRenewalsPage() {
                   return (
                     <tr key={sub.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
                       <td className="px-5 py-3.5">
-                        <div className="font-semibold text-slate-900 dark:text-white">{sub.clientCompany || sub.clientName}</div>
+                        <Link href={`/renewals/${sub.id}`} className="font-semibold text-teal-700 hover:underline dark:text-teal-400">
+                          {sub.clientCompany || sub.clientName}
+                        </Link>
                         <div className="text-xs text-slate-500">
                           {sub.subscriptionNumber} · {sub.planName}
                         </div>

@@ -71,6 +71,7 @@ class ClientSubscriptionTests(unittest.IsolatedAsyncioTestCase):
         db = _FakeDB({
             "client_subscriptions": _Collection(),
             "contracts": _Collection(),
+            "invoices": _Collection(),
         })
         svc = ClientSubscriptionService(db=db)
         actor = {"email": "finance@xonier.com"}
@@ -105,11 +106,19 @@ class ClientSubscriptionTests(unittest.IsolatedAsyncioTestCase):
         }, actor)
         await svc.update_status(cid, sub2["id"], "cancelled", "Budget cut", actor)
 
-        # 4. Renew sub1 with price expansion ($15,000/yr => MRR $1,250)
-        renewed = await svc.renew_subscription(cid, sub1["id"], {"termMonths": 60, "recurringAmount": 15000}, actor)
-        self.assertEqual(renewed["mrr"], 1250.0)
+        # 4. Upgrade plan -> tracks expansion MRR & NRR
+        upgraded = await svc.change_plan(cid, sub1["id"], {"planName": "Enterprise 5-Year Pod Plus", "recurringAmount": 15000, "note": "Added 2 devs"}, actor)
+        self.assertEqual(upgraded["mrr"], 1250.0)
+        self.assertEqual(upgraded["expansionMrr"], 250.0)
+        self.assertEqual(len(upgraded["billingSchedule"]), 5)  # 5 annual cycles for 60m term
 
-        # 5. Investor metrics check
+        # 5. Add renewal note & export CSV
+        noted = await svc.add_note(cid, sub1["id"], "Client happy with pod velocity", actor)
+        self.assertTrue(any("Client happy" in e["event"] for e in noted["events"]))
+        csv_out = await svc.export_csv(cid)
+        self.assertIn("Enterprise 5-Year Pod Plus", csv_out)
+
+        # 6. Investor metrics check
         listing = await svc.list_subscriptions(cid)
         m = listing["metrics"]
         self.assertEqual(m["activeCount"], 1)
@@ -119,6 +128,8 @@ class ClientSubscriptionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(m["arr"], 15000.0)
         self.assertEqual(m["tcv"], 75000.0)
         self.assertEqual(m["logoChurnRate"], 50.0)
+        self.assertEqual(len(m["monthlyForecast"]), 12)
+        self.assertEqual(len(db["invoices"].docs), 1)
 
 
 if __name__ == "__main__":

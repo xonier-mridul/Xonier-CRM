@@ -61,6 +61,7 @@ from app.services.contract_service import check_contract_renewals
 from app.routes.client_subscription_route import router as client_subscription_router
 from app.services.client_subscription_service import check_subscription_renewals
 from app.routes.project_route import router as project_router
+from app.routes.customer_success_route import router as customer_success_router
 from app.routes.lead_status_route import router as lead_status_route
 from app.routes.task_route import router as task_route
 from app.routes.next_action_route import router as next_action_route
@@ -173,9 +174,11 @@ app = FastAPI(lifespan=lifespan)
 
 
 origins = [
-    settings.CLIENT_URL,
+    settings.CLIENT_URL.rstrip("/"),
     "http://localhost:3000",
     "http://127.0.0.1:3000",
+    "http://localhost:3001",
+    "http://127.0.0.1:3001",
     "http://localhost:5173",
     "http://127.0.0.1:5173",
 ]
@@ -184,8 +187,9 @@ origins = [
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=origins,       
-    allow_credentials=True,    
+    allow_origins=origins,
+    allow_origin_regex=r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$",
+    allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -293,6 +297,7 @@ app.include_router(referral_partner_router, prefix="/api/partner", tags=["Partne
 app.include_router(referral_public_router, prefix="/api/public/referral", tags=["Public Referral"])
 app.include_router(client_subscription_router, prefix="/api/client-subscriptions", tags=["Client Subscriptions & Renewals"])
 app.include_router(project_router, prefix="/api/projects", tags=["Projects & Timesheets"])
+app.include_router(customer_success_router, prefix="/api/customer-success", tags=["Customer Success"])
 
 app.add_exception_handler(HTTPException, http_exception_handler)
 app.add_exception_handler(AppException, app_exception_handler)
