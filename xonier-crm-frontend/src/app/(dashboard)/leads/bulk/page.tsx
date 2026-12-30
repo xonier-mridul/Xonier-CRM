@@ -356,6 +356,7 @@ const BulkLeadUpload = (): JSX.Element => {
       }
     >
   >({});
+  const [companyProjectTypes, setCompanyProjectTypes] = useState<string[]>([]);
   const [selectedProjectType, setSelectedProjectType] = useState<string>("");
   const [isLoading, setIsLoading] = useState<boolean>(false);
 
@@ -425,8 +426,8 @@ const BulkLeadUpload = (): JSX.Element => {
     const ptField = userFormData?.selectedFormFields?.find((f) => f.key === "projectType");
     const fromForm = (ptField?.options ?? []).map((o) => o.value).filter(Boolean);
     const fromSaved = Object.keys(projectFieldConfigs || {});
-    return Array.from(new Set([...fromForm, ...fromSaved]));
-  }, [userFormData, projectFieldConfigs]);
+    return Array.from(new Set([...fromForm, ...companyProjectTypes, ...fromSaved]));
+  }, [userFormData, companyProjectTypes, projectFieldConfigs]);
 
   const activeProjectConfig = useMemo(
     () => (selectedProjectType ? projectFieldConfigs[selectedProjectType] : undefined),
@@ -447,12 +448,13 @@ const BulkLeadUpload = (): JSX.Element => {
   const getFormFields = async (): Promise<void> => {
     setIsLoading(true);
     try {
-      const [result, configsMap] = await Promise.all([
+      const [result, projectSettings] = await Promise.all([
         UserFormService.getAllLead(),
-        CompanyService.getProjectFieldConfigs().catch(() => ({})),
+        CompanyService.getProjectFieldSettings().catch(() => ({ projectFieldConfigs: {}, customProjectTypes: [] })),
       ]);
       if (result.status === 200) setUserFormData(result.data.data);
-      setProjectFieldConfigs(configsMap || {});
+      setProjectFieldConfigs(projectSettings.projectFieldConfigs || {});
+      setCompanyProjectTypes(projectSettings.customProjectTypes || []);
     } catch (error) {
       process.env.NEXT_PUBLIC_ENV === "development" && console.error(error);
       if (axios.isAxiosError(error)) {

@@ -2,7 +2,7 @@
 from fastapi import APIRouter, Depends, Request, Query, File, UploadFile
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 from app.schemas.company_schema import (
     CompanyCreateSchema,
     CompanySelfRegisterSchema,
@@ -29,6 +29,7 @@ project_headers_service = ProjectFieldHeadersService()
 class ProjectFieldHeadersSchema(BaseModel):
     projectFieldHeaders: Optional[Dict[str, Dict[str, str]]] = None
     projectFieldConfigs: Optional[Dict[str, Any]] = None
+    customProjectTypes: Optional[List[str]] = None
 
 admin_only = [
     Depends(dependencies.authorized),
@@ -93,6 +94,7 @@ async def update_project_field_headers(request: Request, payload: ProjectFieldHe
         getattr(company, "id", None),
         project_field_headers=payload.projectFieldHeaders,
         project_field_configs=payload.projectFieldConfigs,
+        custom_project_types=payload.customProjectTypes,
     )
     return successResponse(200, "Project field headers updated", data)
 

@@ -118,6 +118,24 @@ const CompanyService = {
     return response.data?.data?.projectFieldHeaders ?? {};
   },
 
+  getProjectFieldSettings: async (): Promise<{
+    projectFieldConfigs: Record<
+      string,
+      {
+        labels: Record<string, string>;
+        hiddenFields: string[];
+        extraFields: Array<{ key: string; label: string; type: string }>;
+      }
+    >;
+    customProjectTypes: string[];
+  }> => {
+    const response = await api.get("/companies/me/project-field-headers");
+    return {
+      projectFieldConfigs: response.data?.data?.projectFieldConfigs ?? {},
+      customProjectTypes: response.data?.data?.customProjectTypes ?? [],
+    };
+  },
+
   getProjectFieldConfigs: async (): Promise<
     Record<
       string,
@@ -141,9 +159,16 @@ const CompanyService = {
         extraFields: Array<{ key: string; label: string; type: string }>;
       }
     >,
+    customProjectTypes?: string[],
   ) => {
-    const response = await api.put("/companies/me/project-field-headers", { projectFieldConfigs });
-    return response.data?.data?.projectFieldConfigs ?? {};
+    const response = await api.put("/companies/me/project-field-headers", {
+      projectFieldConfigs,
+      customProjectTypes,
+    });
+    return {
+      projectFieldConfigs: response.data?.data?.projectFieldConfigs ?? {},
+      customProjectTypes: response.data?.data?.customProjectTypes ?? [],
+    };
   },
   
 };

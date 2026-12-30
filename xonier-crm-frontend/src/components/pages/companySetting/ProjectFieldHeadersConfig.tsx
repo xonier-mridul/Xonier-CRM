@@ -19,6 +19,7 @@ const EMPTY_PROJECT_CFG: ProjectFieldConfigItem = { labels: {}, hiddenFields: []
 export default function ProjectFieldHeadersConfig() {
   const [fields, setFields] = useState<CustomField[]>([]);
   const [projectTypes, setProjectTypes] = useState<string[]>(DEFAULT_PROJECT_TYPES);
+  const [customProjectTypes, setCustomProjectTypes] = useState<string[]>([]);
   const [selectedProject, setSelectedProject] = useState<string>(DEFAULT_PROJECT_TYPES[0]);
   const [customProjectInput, setCustomProjectInput] = useState("");
   const [configsMap, setConfigsMap] = useState<Record<string, ProjectFieldConfigItem>>({});
@@ -31,9 +32,9 @@ export default function ProjectFieldHeadersConfig() {
     let active = true;
     Promise.all([
       UserFormService.getAllLead().catch(() => null),
-      CompanyService.getProjectFieldConfigs().catch(() => ({})),
+      CompanyService.getProjectFieldSettings().catch(() => ({ projectFieldConfigs: {}, customProjectTypes: [] })),
     ])
-      .then(([formRes, savedMap]) => {
+      .then(([formRes, savedSettings]) => {
         if (!active) return;
         const selectedFields: CustomField[] = formRes?.data?.data?.selectedFormFields ?? [];
         const editableFields = selectedFields.filter((f) => f.key !== "projectType");
@@ -41,11 +42,13 @@ export default function ProjectFieldHeadersConfig() {
 
         const ptField = selectedFields.find((f) => f.key === "projectType");
         const fromForm = (ptField?.options ?? []).map((o) => o.value).filter(Boolean);
-        const fromSaved = Object.keys(savedMap || {});
-        const merged = Array.from(new Set([...fromForm, ...DEFAULT_PROJECT_TYPES, ...fromSaved]));
+        const savedMap = savedSettings.projectFieldConfigs || {};
+        const savedTypes = savedSettings.customProjectTypes || [];
+        const merged = Array.from(new Set([...fromForm, ...DEFAULT_PROJECT_TYPES, ...savedTypes, ...Object.keys(savedMap)]));
         setProjectTypes(merged);
+        setCustomProjectTypes(savedTypes);
         if (merged.length > 0) setSelectedProject(merged[0]);
-        setConfigsMap(savedMap || {});
+        setConfigsMap(savedMap);
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -115,19 +118,31 @@ export default function ProjectFieldHeadersConfig() {
     });
   };
 
-  const handleAddProjectType = () => {
-    const clean = customProjectInput.trim().toLowerCase().replace(/\s+/g, "_");
+  const handleAddProjectType = async () => {
+    const clean = customProjectInput.trim().toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
     if (!clean) return;
-    if (!projectTypes.includes(clean)) setProjectTypes((prev) => [...prev, clean]);
+    const nextProjectTypes = projectTypes.includes(clean) ? projectTypes : [...projectTypes, clean];
+    const nextCustomTypes = customProjectTypes.includes(clean) ? customProjectTypes : [...customProjectTypes, clean];
+    setProjectTypes(nextProjectTypes);
+    setCustomProjectTypes(nextCustomTypes);
     setSelectedProject(clean);
     setCustomProjectInput("");
+    try {
+      const updated = await CompanyService.updateProjectFieldConfigs(configsMap, nextCustomTypes);
+      setConfigsMap(updated.projectFieldConfigs);
+      setCustomProjectTypes(updated.customProjectTypes);
+      toast.success(`Project type "${clean.replace(/_/g, " ").toUpperCase()}" saved!`);
+    } catch {
+      toast.error("Failed to save new project type");
+    }
   };
 
   const handleSave = async () => {
     setSaving(true);
     try {
-      const updated = await CompanyService.updateProjectFieldConfigs(configsMap);
-      setConfigsMap(updated);
+      const updated = await CompanyService.updateProjectFieldConfigs(configsMap, customProjectTypes);
+      setConfigsMap(updated.projectFieldConfigs);
+      setCustomProjectTypes(updated.customProjectTypes);
       toast.success("Project-wise lead fields saved!");
     } catch {
       toast.error("Failed to save project field configuration");

@@ -404,6 +404,7 @@ const page = (): JSX.Element => {
       }
     >
   >({});
+  const [companyProjectTypes, setCompanyProjectTypes] = useState<string[]>([]);
   const [customOptions, setCustomOptions] = useState<Record<string, string[]>>({});
   const [assignableAgents, setAssignableAgents] = useState<AssignableAgent[]>([]);
   const [assigneeId, setAssigneeId] = useState("");
@@ -420,15 +421,16 @@ const page = (): JSX.Element => {
   const getFormFields = async (): Promise<void> => {
     setIsLoading(true);
     try {
-      const [result, configsMap] = await Promise.all([
+      const [result, projectSettings] = await Promise.all([
         UserFormService.getAllLead(),
-        CompanyService.getProjectFieldConfigs().catch(() => ({})),
+        CompanyService.getProjectFieldSettings().catch(() => ({ projectFieldConfigs: {}, customProjectTypes: [] })),
       ]);
       if (result.status === 200) {
         setUserFormData(result.data.data);
         setUserFormField(result.data.data.selectedFormFields);
       }
-      setProjectFieldConfigs(configsMap || {});
+      setProjectFieldConfigs(projectSettings.projectFieldConfigs || {});
+      setCompanyProjectTypes(projectSettings.customProjectTypes || []);
     } catch (error) {
       process.env.NEXT_PUBLIC_ENV === "development" && console.error(error);
       if (axios.isAxiosError(error)) {
@@ -611,7 +613,11 @@ const page = (): JSX.Element => {
     const isCustomizable = item.key === "projectType" || item.key === "source";
     if (isCustomizable) {
       const defaults = (item.options ?? []).map((option) => option.value);
-      const options = customOptions[item.key] ?? loadLeadOptions(`lead-${item.key}-options`, defaults);
+      const baseOptions = customOptions[item.key] ?? loadLeadOptions(`lead-${item.key}-options`, defaults);
+      const options =
+        item.key === "projectType"
+          ? Array.from(new Set([...baseOptions, ...companyProjectTypes, ...Object.keys(projectFieldConfigs)]))
+          : baseOptions;
       return (
         <LeadCustomCombobox
           key={item.id}

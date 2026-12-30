@@ -88,6 +88,17 @@ def _sanitize_configs(
     return cleaned
 
 
+def _sanitize_project_types(raw: Optional[List[str]]) -> List[str]:
+    out: List[str] = []
+    seen = set()
+    for item in (raw or []):
+        k = _slug_key(item)
+        if k and k not in seen:
+            out.append(k)
+            seen.add(k)
+    return out
+
+
 class ProjectFieldHeadersService:
     def __init__(self, db=None):
         self._db = db
@@ -105,10 +116,15 @@ class ProjectFieldHeadersService:
             (doc or {}).get("projectFieldConfigs"),
             (doc or {}).get("projectFieldHeaders"),
         )
+        custom_types = _sanitize_project_types((doc or {}).get("customProjectTypes"))
+        for pk in configs.keys():
+            if pk not in custom_types:
+                custom_types.append(pk)
         legacy_headers = {pk: cfg["labels"] for pk, cfg in configs.items() if cfg.get("labels")}
         return {
             "projectFieldConfigs": configs,
             "projectFieldHeaders": legacy_headers,
+            "customProjectTypes": custom_types,
             "updatedAt": doc["updatedAt"].isoformat() if doc and isinstance(doc.get("updatedAt"), datetime) else None,
         }
 
@@ -117,11 +133,16 @@ class ProjectFieldHeadersService:
         company_id: Any,
         project_field_headers: Optional[Dict[str, Dict[str, str]]] = None,
         project_field_configs: Optional[Dict[str, Any]] = None,
+        custom_project_types: Optional[List[str]] = None,
     ) -> Dict[str, Any]:
         cid = _oid(company_id)
         if not cid:
             raise AppException(403, "Company context required")
         configs = _sanitize_configs(project_field_configs, project_field_headers)
+        custom_types = _sanitize_project_types(custom_project_types)
+        for pk in configs.keys():
+            if pk not in custom_types:
+                custom_types.append(pk)
         legacy_headers = {pk: cfg["labels"] for pk, cfg in configs.items() if cfg.get("labels")}
         now = datetime.now(timezone.utc)
         await self.db[COLLECTION].update_one(
@@ -131,6 +152,7 @@ class ProjectFieldHeadersService:
                     "companyId": cid,
                     "projectFieldConfigs": configs,
                     "projectFieldHeaders": legacy_headers,
+                    "customProjectTypes": custom_types,
                     "updatedAt": now,
                 }
             },
@@ -139,5 +161,6 @@ class ProjectFieldHeadersService:
         return {
             "projectFieldConfigs": configs,
             "projectFieldHeaders": legacy_headers,
+            "customProjectTypes": custom_types,
             "updatedAt": now.isoformat(),
         }
