@@ -1132,6 +1132,42 @@ class TaskService:
                     raise AppException(500, f"Internal server error: {e}")
  
 
+    async def update_due_date(self, task_id: str, payload: Dict[str, Any], user: Dict[str, Any]):
+        if not ObjectId.is_valid(task_id):
+            raise AppException(400, "Invalid task id")
+        task = await self.repo.find_by_id(PydanticObjectId(task_id))
+        if not task or task.deletedAt:
+            raise AppException(404, "Task not found")
+
+        raw_due = payload.get("dueDate")
+        parsed_due: Optional[datetime] = None
+        if raw_due:
+            try:
+                parsed_due = datetime.fromisoformat(str(raw_due).replace("Z", "+00:00"))
+                if parsed_due.tzinfo is None:
+                    parsed_due = parsed_due.replace(tzinfo=timezone.utc)
+            except Exception:
+                raise AppException(422, "Invalid dueDate format")
+
+        if parsed_due and task.startDate:
+            start_dt = task.startDate if task.startDate.tzinfo else task.startDate.replace(tzinfo=timezone.utc)
+            if start_dt.date() > parsed_due.date():
+                raise AppException(422, "Deadline cannot be before the task start date")
+
+        now = datetime.now(timezone.utc)
+        await self.repo.update(
+            id=PydanticObjectId(task_id),
+            data={"dueDate": parsed_due, "updatedAt": now},
+        )
+        try:
+            await FastAPICache.get_backend().clear(namespace=TASK_CACHE_NAMESPACE)
+        except Exception:
+            pass
+        return {
+            "id": str(task.id),
+            "dueDate": parsed_due.isoformat() if parsed_due else None,
+        }
+
     async def update_remarks_acknowledge(self, remarkId: str, payload: Dict[str, Any], user: Dict[str, Any]):
         async with await self.client.start_session() as session:
             async with session.start_transaction():

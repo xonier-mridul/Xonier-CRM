@@ -1,6 +1,7 @@
 "use client";
 import extractErrorMessages from "@/src/app/utils/error.utils";
 import LeadService from "@/src/services/lead.service";
+import CompanyService from "@/src/services/company.service";
 import { UserFormService } from "@/src/services/userForm.service";
 import { AuthService } from "@/src/services/auth.service";
 import { UserForm } from "@/src/types/userForm/userForm.types";
@@ -293,27 +294,48 @@ const formatFieldLabel = (raw: string): string =>
     })
     .join(" ");
 
-const buildLeadAppFields = (userForm: UserForm | null): AppFieldDef[] => {
+const buildLeadAppFields = (
+  userForm: UserForm | null,
+  projectConfig?: {
+    labels: Record<string, string>;
+    hiddenFields: string[];
+    extraFields: Array<{ key: string; label: string; type: string }>;
+  },
+): AppFieldDef[] => {
   if (!userForm?.selectedFormFields) return [];
-  return userForm.selectedFormFields.map((field) => ({
-    key: field.key,
-    label: formatFieldLabel(field.name || field.key),
-    // No field is strictly required during bulk import — accept whatever data is available
+  const headerOverrides = projectConfig?.labels || {};
+  const hiddenSet = new Set(projectConfig?.hiddenFields || []);
+  const baseFields: AppFieldDef[] = userForm.selectedFormFields
+    .filter((field) => !hiddenSet.has(field.key))
+    .map((field) => {
+      const customHeader = headerOverrides[field.key];
+      return {
+        key: field.key,
+        label: customHeader || formatFieldLabel(field.name || field.key),
+        required: false,
+        aliases: [
+          field.key.toLowerCase(),
+          field.name?.toLowerCase() ?? "",
+          ...(customHeader ? [customHeader.toLowerCase()] : []),
+          ...(field.key === "fullName" ? ["name", "full name", "fullname", "client name"] : []),
+          ...(field.key === "email" ? ["email address", "mail", "e-mail"] : []),
+          ...(field.key === "phone" ? ["mobile", "phone number", "mobile number", "contact no"] : []),
+          ...(field.key === "companyName" ? ["company", "company name", "organization", "firm"] : []),
+          ...(field.key === "projectType" ? ["project", "project type", "service type"] : []),
+          ...(field.key === "priority" ? ["urgency", "importance"] : []),
+          ...(field.key === "source" ? ["lead source", "channel"] : []),
+        ].filter(Boolean),
+      };
+    });
+
+  const extraFields: AppFieldDef[] = (projectConfig?.extraFields || []).map((ef) => ({
+    key: ef.key,
+    label: ef.label,
     required: false,
-    // The field key itself and common lowercase variants are tried for auto-detection
-    aliases: [
-      field.key.toLowerCase(),
-      field.name?.toLowerCase() ?? "",
-      // handy aliases for common fields
-      ...(field.key === "fullName" ? ["name", "full name", "fullname", "client name"] : []),
-      ...(field.key === "email" ? ["email address", "mail", "e-mail"] : []),
-      ...(field.key === "phone" ? ["mobile", "phone number", "mobile number", "contact no"] : []),
-      ...(field.key === "companyName" ? ["company", "company name", "organization", "firm"] : []),
-      ...(field.key === "projectType" ? ["project", "project type", "service type"] : []),
-      ...(field.key === "priority" ? ["urgency", "importance"] : []),
-      ...(field.key === "source" ? ["lead source", "channel"] : []),
-    ].filter(Boolean),
+    aliases: [ef.key.toLowerCase(), ef.label.toLowerCase()],
   }));
+
+  return [...baseFields, ...extraFields];
 };
 
 // ─── Page ────────────────────────────────────────────────────────────────────
@@ -324,6 +346,17 @@ const BulkLeadUpload = (): JSX.Element => {
 
   // ── Form / field config ──
   const [userFormData, setUserFormData] = useState<UserForm | null>(null);
+  const [projectFieldConfigs, setProjectFieldConfigs] = useState<
+    Record<
+      string,
+      {
+        labels: Record<string, string>;
+        hiddenFields: string[];
+        extraFields: Array<{ key: string; label: string; type: string }>;
+      }
+    >
+  >({});
+  const [selectedProjectType, setSelectedProjectType] = useState<string>("");
   const [isLoading, setIsLoading] = useState<boolean>(false);
 
   // ── File & raw rows ──
@@ -388,15 +421,38 @@ const BulkLeadUpload = (): JSX.Element => {
 
   const totalPages = Math.max(1, Math.ceil(filteredIndexedRows.length / ITEMS_PER_PAGE));
 
-  /** AppFieldDef[] derived from fetched form config */
-  const leadAppFields = useMemo(() => buildLeadAppFields(userFormData), [userFormData]);
+  const projectTypeOptions = useMemo(() => {
+    const ptField = userFormData?.selectedFormFields?.find((f) => f.key === "projectType");
+    const fromForm = (ptField?.options ?? []).map((o) => o.value).filter(Boolean);
+    const fromSaved = Object.keys(projectFieldConfigs || {});
+    return Array.from(new Set([...fromForm, ...fromSaved]));
+  }, [userFormData, projectFieldConfigs]);
 
-  // ── Fetch form fields ──
+  const activeProjectConfig = useMemo(
+    () => (selectedProjectType ? projectFieldConfigs[selectedProjectType] : undefined),
+    [selectedProjectType, projectFieldConfigs],
+  );
+  const activeHeaderOverrides = useMemo(
+    () => activeProjectConfig?.labels || {},
+    [activeProjectConfig],
+  );
+
+  /** AppFieldDef[] derived from fetched form config + selected project dynamic fields */
+  const leadAppFields = useMemo(
+    () => buildLeadAppFields(userFormData, activeProjectConfig),
+    [userFormData, activeProjectConfig],
+  );
+
+  // ── Fetch form fields + dynamic project configs ──
   const getFormFields = async (): Promise<void> => {
     setIsLoading(true);
     try {
-      const result = await UserFormService.getAllLead();
+      const [result, configsMap] = await Promise.all([
+        UserFormService.getAllLead(),
+        CompanyService.getProjectFieldConfigs().catch(() => ({})),
+      ]);
       if (result.status === 200) setUserFormData(result.data.data);
+      setProjectFieldConfigs(configsMap || {});
     } catch (error) {
       process.env.NEXT_PUBLIC_ENV === "development" && console.error(error);
       if (axios.isAxiosError(error)) {
@@ -448,20 +504,32 @@ const BulkLeadUpload = (): JSX.Element => {
   // ── Sample CSV download ──
   const downloadCSVTemplate = () => {
     if (!userFormData?.selectedFormFields) { toast.error("Form fields not loaded"); return; }
-    const headers = userFormData.selectedFormFields.map((f) => f.key);
-    const exampleRow = userFormData.selectedFormFields.map((field) => {
-      switch (field.type) {
-        case "email": return "example@email.com";
-        case "text": return field.key === "phone" ? "+919876543210" : `example_${field.key}`;
-        case "number": return "12345";
-        case "select": return field.options?.[0]?.label || field.options?.[0]?.value || "";
-        default: return "";
-      }
-    }).join(",");
+    const hiddenSet = new Set(activeProjectConfig?.hiddenFields || []);
+    const visibleFormFields = userFormData.selectedFormFields.filter((f) => !hiddenSet.has(f.key));
+    const extraFields = activeProjectConfig?.extraFields || [];
+
+    const headers = [
+      ...visibleFormFields.map((f) => activeHeaderOverrides[f.key] || f.name || f.key),
+      ...extraFields.map((ef) => ef.label),
+    ];
+    const exampleRow = [
+      ...visibleFormFields.map((field) => {
+        if (field.key === "projectType" && selectedProjectType) return selectedProjectType;
+        switch (field.type) {
+          case "email": return "example@email.com";
+          case "text": return field.key === "phone" ? "+919876543210" : `example_${field.key}`;
+          case "number": return "12345";
+          case "select": return field.options?.[0]?.label || field.options?.[0]?.value || "";
+          default: return "";
+        }
+      }),
+      ...extraFields.map((ef) => (ef.type === "number" ? "10" : `example_${ef.key}`)),
+    ].join(",");
     const blob = new Blob([headers.join(",") + "\n" + exampleRow], { type: "text/csv" });
     const url = window.URL.createObjectURL(blob);
     const a = document.createElement("a");
-    a.href = url; a.download = "lead_template.csv";
+    a.href = url;
+    a.download = selectedProjectType ? `lead_template_${selectedProjectType}.csv` : "lead_template.csv";
     document.body.appendChild(a); a.click();
     document.body.removeChild(a); window.URL.revokeObjectURL(url);
     toast.success("Template downloaded");
@@ -569,7 +637,10 @@ const BulkLeadUpload = (): JSX.Element => {
   // ── Mapping confirmed ──
   const handleMappingConfirm = (mapping: GenericFieldMapping) => {
     setShowMappingModal(false);
-    const data = applyMappingToRows(rawRows, mapping);
+    const rawMapped = applyMappingToRows(rawRows, mapping);
+    const data = selectedProjectType
+      ? rawMapped.map((row) => ({ ...row, projectType: row.projectType || selectedProjectType }))
+      : rawMapped;
     setParsedData(data);
     setCurrentPage(1);
     const errors = validateLeadData(data);
@@ -1031,6 +1102,45 @@ const BulkLeadUpload = (): JSX.Element => {
             </React.Fragment>
           ))}
         </div>
+      </div>
+
+      {/* Step 1: Select Project Type first for dynamic CSV headers & auto-mapping */}
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-cyan-200 dark:border-cyan-800/60 px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="space-y-0.5">
+          <div className="flex items-center gap-2">
+            <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-[#01728e] text-[11px] font-bold text-white">1</span>
+            <h2 className="text-sm font-semibold text-slate-900 dark:text-white">Select Project Type</h2>
+            {activeProjectConfig && (
+              <span className="rounded-full bg-cyan-100 dark:bg-cyan-900/50 px-2 py-0.5 text-[11px] font-semibold text-cyan-800 dark:text-cyan-200">
+                {Object.keys(activeHeaderOverrides).length} renamed · {(activeProjectConfig.extraFields || []).length} added · {(activeProjectConfig.hiddenFields || []).length} hidden
+              </span>
+            )}
+          </div>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Sample CSV headers &amp; column auto-mapping will adapt automatically to this project&apos;s configured field names.
+          </p>
+          {Object.keys(activeHeaderOverrides).length > 0 && (
+            <div className="flex flex-wrap gap-1.5 pt-1">
+              {Object.entries(activeHeaderOverrides).map(([k, v]) => (
+                <span key={k} className="rounded-md bg-slate-100 dark:bg-slate-800 px-2 py-0.5 text-[11px] font-medium text-slate-700 dark:text-slate-200">
+                  {k} → <strong>{v}</strong>
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+        <select
+          value={selectedProjectType}
+          onChange={(e) => setSelectedProjectType(e.target.value)}
+          className="h-10 min-w-[220px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 text-sm font-medium text-slate-800 dark:text-white outline-none focus:border-[#01728e]"
+        >
+          <option value="">Default (All Projects)</option>
+          {projectTypeOptions.map((pt) => (
+            <option key={pt} value={pt}>
+              {pt.replace(/_/g, " ").toUpperCase()}
+            </option>
+          ))}
+        </select>
       </div>
 
       {/* Hidden file input (shared by drop zone and compact file bar) */}

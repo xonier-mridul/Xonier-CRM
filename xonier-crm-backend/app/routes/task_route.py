@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, Request, Query
 from app.schemas.task_schema import (
     CreateTaskSchema, UpdateTaskSchema, UpdateTaskStatusSchema,
-    UpdateTaskPrioritySchema, AssignTaskSchema, ReorderTaskSchema,
+    UpdateTaskPrioritySchema, UpdateTaskDueDateSchema, AssignTaskSchema, ReorderTaskSchema,
     MoveTaskSchema, BulkAssignTaskSchema, BulkStatusUpdateSchema, AddWatcherSchema
 )
 from app.schemas.task_remark_schema import CreateTaskRemarkSchema, UpdateAcknowledgeRemark
@@ -103,6 +103,12 @@ async def update_remarks_acknowledge(remarkId: str, request:Request, payload:Upd
 Depends(dependencies.company_context), Depends(dependencies.feature_access(FEATURE.TASK)), Depends(dependencies.permissions(["task:statusChange"]))])
 async def update_task_status(request: Request, task_id: str, payload: UpdateTaskStatusSchema):
     return await controller.update_task_status(request, task_id, payload.model_dump(mode="json"))
+
+
+@router.patch("/{task_id}/due-date", status_code=200, dependencies=[Depends(dependencies.authorized), Depends(dependencies.company_active),
+Depends(dependencies.company_context), Depends(dependencies.feature_access(FEATURE.TASK)), Depends(dependencies.permissions(["task:update"]))])
+async def update_task_due_date(request: Request, task_id: str, payload: UpdateTaskDueDateSchema):
+    return await controller.update_due_date(request, task_id, payload.model_dump(mode="json"))
  
  
 @router.patch("/move/{task_id}", status_code=200, dependencies=[Depends(dependencies.authorized), Depends(dependencies.company_active),

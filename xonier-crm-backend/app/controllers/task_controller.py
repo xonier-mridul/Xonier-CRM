@@ -135,6 +135,16 @@ class TaskController:
             raise AppException(500, f"Internal server error: {e}")
         
  
+    async def update_due_date(self, request: Request, task_id: str, payload: Dict[str, Any]):
+        try:
+            user = request.state.user
+            result = await self.service.update_due_date(task_id, payload, user)
+            return successResponse(200, "Task deadline updated successfully", result)
+        except AppException as e:
+            raise e
+        except Exception as e:
+            raise AppException(500, f"Internal server error: {e}")
+
     async def update_task_status(self, request: Request, task_id: str, payload: Dict[str, Any]):
         try:
             user = request.state.user

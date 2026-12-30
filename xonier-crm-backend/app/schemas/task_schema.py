@@ -309,6 +309,17 @@ class MoveTaskSchema(BaseModel):
         return v
 
 
+class UpdateTaskDueDateSchema(BaseModel):
+    dueDate: Optional[str] = None
+
+    @field_validator("dueDate", mode="before")
+    @classmethod
+    def validate_due_date(cls, v: Optional[str]) -> Optional[str]:
+        if v is None or (isinstance(v, str) and not v.strip()):
+            return None
+        return validate_datetime_field(v, "dueDate")
+
+
 class BulkAssignTaskSchema(BaseModel):
     taskIds: List[str]
     assignedTo: List[str]

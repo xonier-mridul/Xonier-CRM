@@ -6,6 +6,7 @@ import Input from "@/src/components/ui/Input";
 import PrimaryButton from "@/src/components/ui/PrimeryButton";
 import Select from "@/src/components/ui/Select";
 import LeadService from "@/src/services/lead.service";
+import CompanyService from "@/src/services/company.service";
 import { UserFormService } from "@/src/services/userForm.service";
 import { LeadPayload } from "@/src/types/leads/leads.types";
 import { CustomField, UserForm } from "@/src/types/userForm/userForm.types";
@@ -393,6 +394,16 @@ const page = (): JSX.Element => {
   const [loading, setLoading] = useState<boolean>(false);
   const [userFormData, setUserFormData] = useState<UserForm[]>([]);
   const [userFormField, setUserFormField] = useState<CustomField[]>([]);
+  const [projectFieldConfigs, setProjectFieldConfigs] = useState<
+    Record<
+      string,
+      {
+        labels: Record<string, string>;
+        hiddenFields: string[];
+        extraFields: Array<{ key: string; label: string; type: string }>;
+      }
+    >
+  >({});
   const [customOptions, setCustomOptions] = useState<Record<string, string[]>>({});
   const [assignableAgents, setAssignableAgents] = useState<AssignableAgent[]>([]);
   const [assigneeId, setAssigneeId] = useState("");
@@ -409,11 +420,15 @@ const page = (): JSX.Element => {
   const getFormFields = async (): Promise<void> => {
     setIsLoading(true);
     try {
-      const result = await UserFormService.getAllLead();
+      const [result, configsMap] = await Promise.all([
+        UserFormService.getAllLead(),
+        CompanyService.getProjectFieldConfigs().catch(() => ({})),
+      ]);
       if (result.status === 200) {
         setUserFormData(result.data.data);
         setUserFormField(result.data.data.selectedFormFields);
       }
+      setProjectFieldConfigs(configsMap || {});
     } catch (error) {
       process.env.NEXT_PUBLIC_ENV === "development" && console.error(error);
       if (axios.isAxiosError(error)) {
@@ -541,8 +556,28 @@ const page = (): JSX.Element => {
     return true;
   };
 
- const renderField = (item: CustomField) => {
+  const selectedProjectKey = String(flatFormData.projectType || "").trim();
+  const activeProjectConfig = selectedProjectKey ? projectFieldConfigs[selectedProjectKey] : undefined;
+  const activeHeaderOverrides: Record<string, string> = activeProjectConfig?.labels || {};
+  const activeHiddenSet = new Set(activeProjectConfig?.hiddenFields || []);
+  const activeExtraFields: CustomField[] = (activeProjectConfig?.extraFields || []).map((ef) => ({
+    id: `proj-extra-${ef.key}`,
+    key: ef.key,
+    name: ef.label,
+    type: ef.type as CustomField["type"],
+    placeholder: ef.label,
+    required: false,
+  }));
+  const projectTypeField = (userFormField ?? []).find((f) => f.key === "projectType");
+
+  const renderField = (item: CustomField) => {
   const fieldValue = flatFormData[item.key] ?? "";
+  const resolvedLabel = activeHeaderOverrides[item.key] || item.name;
+  const resolvedPlaceholder = activeHeaderOverrides[item.key]
+    ? activeHeaderOverrides[item.key]
+    : item.placeholder
+      ? t(item.placeholder)
+      : "";
   const lowerKey = item.key.toLowerCase();
   const isDateTimeField = DATE_TIME_FIELD_KEYS.has(lowerKey);
   const isMeetingField = MEETING_FIELDS_KEYS.has(lowerKey);
@@ -581,9 +616,9 @@ const page = (): JSX.Element => {
         <LeadCustomCombobox
           key={item.id}
           name={item.key}
-          label={item.name}
+          label={resolvedLabel}
           options={options}
-          placeholder={item.placeholder ? t(item.placeholder) : t("select")}
+          placeholder={resolvedPlaceholder || t("select")}
           value={String(fieldValue)}
           onChange={(val) => setFlatFormData((prev) => ({ ...prev, [item.key]: val }))}
           onBlur={(val) => setFlatFormData((prev) => ({
@@ -598,9 +633,9 @@ const page = (): JSX.Element => {
       <Select
         key={item.id}
         name={item.key}
-        label={item.name}
+        label={resolvedLabel}
         options={item.key === "status" ? leadStatusOptions : (item.options ?? [])}
-        placeholder={item.placeholder ? t(item.placeholder) : t("select")}
+        placeholder={resolvedPlaceholder || t("select")}
         value={String(fieldValue)}
         onChange={handleChange}
         required={getRequired()}
@@ -614,8 +649,8 @@ const page = (): JSX.Element => {
         key={item.id}
         name={item.key}
         type={inputType}
-        label={item.name}
-        placeholder={item.placeholder ? t(item.placeholder) : ""}
+        label={resolvedLabel}
+        placeholder={resolvedPlaceholder}
         value={String(fieldValue)}
         onChange={handleChange}
         required={getRequired()}
@@ -630,8 +665,8 @@ const page = (): JSX.Element => {
       key={item.id}
       name={item.key}
       type="text"
-      label={item.name}
-      placeholder={item.placeholder ? t(item.placeholder) : ""}
+      label={resolvedLabel}
+      placeholder={resolvedPlaceholder}
       value={String(fieldValue)}
       onChange={handleChange}
       required={getRequired()}
@@ -704,7 +739,7 @@ const page = (): JSX.Element => {
     }
   };
 
-  const sections = groupFieldsBySection(userFormField ?? []);
+  const sections = groupFieldsBySection([...(userFormField ?? []), ...activeExtraFields]);
 
   return (
     <div>
@@ -729,6 +764,28 @@ const page = (): JSX.Element => {
         {err && <ErrorComponent error={err} />}
 
         <form onSubmit={handleSubmit} className="flex flex-col gap-10">
+          {/* Step 1: Project Type first — choosing a project dynamically updates field headers below */}
+          {!isLoading && projectTypeField && (
+            <div className="rounded-xl border border-cyan-200 dark:border-cyan-800/60 bg-cyan-50/40 dark:bg-cyan-950/20 p-5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                    1. Select Project Type
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    Field labels below automatically adapt to the headers configured for this project in Company Settings.
+                  </p>
+                </div>
+                {(Object.keys(activeHeaderOverrides).length > 0 || activeHiddenSet.size > 0 || activeExtraFields.length > 0) && (
+                  <span className="inline-flex items-center rounded-full bg-cyan-100 dark:bg-cyan-900/50 px-2.5 py-0.5 text-[11px] font-semibold text-cyan-800 dark:text-cyan-200">
+                    {Object.keys(activeHeaderOverrides).length} renamed · {activeExtraFields.length} added · {activeHiddenSet.size} hidden
+                  </span>
+                )}
+              </div>
+              <div className="max-w-md">{renderField(projectTypeField)}</div>
+            </div>
+          )}
+
           <div className="flex flex-col gap-3">
             <h3 className="text-lg font-semibold text-slate-800 dark:text-white border-b border-slate-200 dark:border-slate-600 pb-2">
               Company & Contact Link
@@ -771,7 +828,9 @@ const page = (): JSX.Element => {
           {!isLoading ? (
             userFormField && userFormField.length > 0 ? (
               sections.map((section) => {
-                const visibleFields = section.fields.filter(shouldShowField);
+                const visibleFields = section.fields.filter(
+                  (f) => f.key !== "projectType" && !activeHiddenSet.has(f.key) && shouldShowField(f),
+                );
 
                 // If a whole section has no visible fields (e.g. meeting section
                 // when meetingScheduled !== "yes"), skip rendering it entirely.

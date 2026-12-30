@@ -187,6 +187,27 @@ const TaskListPage = (): JSX.Element => {
   const [isLoading, setIsLoading] = useState(false);
   const [isCatLoading, setIsCatLoading] = useState(false)
   const [deleting, setDeleting] = useState(false);
+  const [editingDueId, setEditingDueId] = useState<string | null>(null);
+  const [savingDueId, setSavingDueId] = useState<string | null>(null);
+
+  const handleInlineDueDateChange = async (taskId: string, newDateValue: string) => {
+    setSavingDueId(taskId);
+    try {
+      const payloadDate = newDateValue ? newDateValue : null;
+      const res = await TaskService.updateDueDate(taskId, payloadDate);
+      const updatedIso = res.data?.data?.dueDate ?? payloadDate;
+      setTaskData((prev) =>
+        prev.map((item) => (item.id === taskId ? { ...item, dueDate: updatedIso } : item)),
+      );
+      toast.success(payloadDate ? "Deadline updated" : "Deadline cleared");
+      setEditingDueId(null);
+    } catch (err: unknown) {
+      const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
+      toast.error(msg || "Failed to update deadline");
+    } finally {
+      setSavingDueId(null);
+    }
+  };
   const [search, setSearch] = useState("");
   const [filterStatus, setFilterStatus] = useState("");
   const [filtrCategory, setFiltrCategory] = useState<string[]>([]);
@@ -914,17 +935,58 @@ const fetchTaskAll = useCallback(async (silent = false) => {
                               </div>
                             </td>
                             <td className="px-4 py-3.5">
-                              {task.dueDate ? (
-                                <span className={`inline-flex items-center gap-1.5 text-xs font-medium ${
-                                  isOverdue
-                                    ? "text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/40 px-2 py-0.5 rounded-md border border-rose-200/60 font-semibold"
-                                    : "text-slate-600 dark:text-slate-300"
-                                }`}>
-                                  {isOverdue ? <AlertCircle size={13} className="text-rose-500 shrink-0" /> : <Calendar size={13} className="text-slate-400 shrink-0" />}
-                                  {new Date(task.dueDate).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" })}
-                                </span>
+                              {canEdit && editingDueId === task.id ? (
+                                <div className="flex items-center gap-1">
+                                  <input
+                                    type="date"
+                                    autoFocus
+                                    disabled={savingDueId === task.id}
+                                    defaultValue={task.dueDate ? new Date(task.dueDate).toISOString().slice(0, 10) : ""}
+                                    onChange={(e) => handleInlineDueDateChange(task.id, e.target.value)}
+                                    onBlur={() => setEditingDueId(null)}
+                                    className="h-7 rounded-md border border-cyan-400 bg-white dark:bg-slate-800 px-2 text-xs text-slate-800 dark:text-slate-100 outline-none"
+                                  />
+                                  {task.dueDate && (
+                                    <button
+                                      type="button"
+                                      title="Clear deadline"
+                                      onMouseDown={(e) => {
+                                        e.preventDefault();
+                                        handleInlineDueDateChange(task.id, "");
+                                      }}
+                                      className="p-1 text-slate-400 hover:text-rose-500 cursor-pointer"
+                                    >
+                                      <X size={12} />
+                                    </button>
+                                  )}
+                                </div>
                               ) : (
-                                <span className="text-xs text-slate-400 dark:text-slate-500">—</span>
+                                <button
+                                  type="button"
+                                  disabled={!canEdit}
+                                  onClick={() => canEdit && setEditingDueId(task.id)}
+                                  title={canEdit ? "Click to edit deadline" : undefined}
+                                  className={`inline-flex items-center gap-1.5 text-xs font-medium rounded-md transition ${
+                                    canEdit ? "cursor-pointer hover:ring-1 hover:ring-cyan-400/70 px-1.5 py-0.5 -mx-1.5" : ""
+                                  } ${
+                                    task.dueDate
+                                      ? isOverdue
+                                        ? "text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/40 px-2 py-0.5 border border-rose-200/60 font-semibold"
+                                        : "text-slate-600 dark:text-slate-300"
+                                      : "text-slate-400 dark:text-slate-500"
+                                  }`}
+                                >
+                                  {task.dueDate ? (
+                                    <>
+                                      {isOverdue ? <AlertCircle size={13} className="text-rose-500 shrink-0" /> : <Calendar size={13} className="text-slate-400 shrink-0" />}
+                                      {new Date(task.dueDate).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" })}
+                                    </>
+                                  ) : (
+                                    <span className="inline-flex items-center gap-1">
+                                      <Calendar size={12} className="opacity-60" /> {canEdit ? "Set deadline" : "—"}
+                                    </span>
+                                  )}
+                                </button>
                               )}
                             </td>
                             {showActions && (

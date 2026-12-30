@@ -57,6 +57,8 @@ export const TaskService = {
 
   updatePriority: (id: string, payload: UpdateTaskPriorityPayload) => api.patch(`/task/${id}/priority`, payload),
 
+  updateDueDate: (id: string, dueDate: string | null) => api.patch(`/task/${id}/due-date`, { dueDate }),
+
   assign: (id: string, payload: AssignTaskPayload) => api.patch(`/task/assign/${id}`, payload),
 
   moveTask: (id: string, payload: MoveTaskPayload & { category?: string }) => api.patch(`/task/move/${id}`, payload),

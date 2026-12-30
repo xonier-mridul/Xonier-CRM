@@ -870,6 +870,10 @@ setTaskData(result.data.data);
 
 
 
+  const { hasPermission } = usePermissions();
+  const [editingDueDate, setEditingDueDate] = useState(false);
+  const [savingDueDate, setSavingDueDate] = useState(false);
+
   if (isLoading) return <TaskDetailSkeleton />;
 
   if (!taskData) {
@@ -886,6 +890,25 @@ setTaskData(result.data.data);
   }
 
   const priority = PRIORITY_CONFIG[taskData.priority];
+
+  const handleUpdateDueDate = async (newDateValue: string) => {
+    if (!taskData) return;
+    setSavingDueDate(true);
+    try {
+      const payloadDate = newDateValue ? newDateValue : null;
+      const res = await TaskService.updateDueDate(taskData.id, payloadDate);
+      const updatedIso = res.data?.data?.dueDate ?? payloadDate;
+      setTaskData((prev) => (prev ? { ...prev, dueDate: updatedIso } : prev));
+      toast.success(payloadDate ? "Deadline updated" : "Deadline cleared");
+      setEditingDueDate(false);
+    } catch (err: unknown) {
+      const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
+      toast.error(msg || "Failed to update deadline");
+    } finally {
+      setSavingDueDate(false);
+    }
+  };
+
   const isOverdue = taskData.dueDate && new Date(taskData.dueDate as string) < new Date();
   const isDueSoon = !isOverdue && taskData.dueDate && new Date(taskData.dueDate as string) < new Date(Date.now() + 86400000 * 2);
   const taskId = String(id);
@@ -1285,13 +1308,50 @@ console.log("taskStatus:",taskData.status.name)
                 <div className="p-5">
                   <div className="divide-y divide-gray-100 dark:divide-gray-800/60">
                     <MetaRow icon={<Calendar size={11} />} label={t("due_date")}>
-                      {taskData.dueDate ? (
-                        <span className={`font-semibold ${isOverdue ? "text-red-600 dark:text-red-400" : isDueSoon ? "text-amber-600 dark:text-amber-400" : ""}`}>
-                          {formatDate(taskData.dueDate as string)}
-                          {isOverdue && <span className="ml-2 text-[10px] font-black text-red-500 bg-red-50 dark:bg-red-900/20 px-1.5 py-0.5 rounded-md">{t("overdue")}</span>}
-                          {!isOverdue && isDueSoon && <span className="ml-2 text-[10px] font-black text-amber-500 bg-amber-50 dark:bg-amber-900/20 px-1.5 py-0.5 rounded-md">SOON</span>}
-                        </span>
-                      ) : <span className="text-gray-400">—</span>}
+                      {editingDueDate && hasPermission(PERMISSIONS.updateTask) ? (
+                        <div className="flex items-center gap-1.5">
+                          <input
+                            type="date"
+                            autoFocus
+                            disabled={savingDueDate}
+                            defaultValue={taskData.dueDate ? new Date(taskData.dueDate as string).toISOString().slice(0, 10) : ""}
+                            onChange={(e) => handleUpdateDueDate(e.target.value)}
+                            onBlur={() => setEditingDueDate(false)}
+                            className="h-7 rounded-md border border-cyan-400 bg-white dark:bg-slate-800 px-2 text-xs text-gray-800 dark:text-gray-100 outline-none"
+                          />
+                          {taskData.dueDate && (
+                            <button
+                              type="button"
+                              onMouseDown={(e) => {
+                                e.preventDefault();
+                                handleUpdateDueDate("");
+                              }}
+                              className="text-[11px] font-semibold text-rose-500 hover:underline cursor-pointer"
+                            >
+                              Clear
+                            </button>
+                          )}
+                        </div>
+                      ) : (
+                        <div className="flex items-center gap-2">
+                          {taskData.dueDate ? (
+                            <span className={`font-semibold ${isOverdue ? "text-red-600 dark:text-red-400" : isDueSoon ? "text-amber-600 dark:text-amber-400" : ""}`}>
+                              {formatDate(taskData.dueDate as string)}
+                              {isOverdue && <span className="ml-2 text-[10px] font-black text-red-500 bg-red-50 dark:bg-red-900/20 px-1.5 py-0.5 rounded-md">{t("overdue")}</span>}
+                              {!isOverdue && isDueSoon && <span className="ml-2 text-[10px] font-black text-amber-500 bg-amber-50 dark:bg-amber-900/20 px-1.5 py-0.5 rounded-md">SOON</span>}
+                            </span>
+                          ) : <span className="text-gray-400">—</span>}
+                          {hasPermission(PERMISSIONS.updateTask) && (
+                            <button
+                              type="button"
+                              onClick={() => setEditingDueDate(true)}
+                              className="text-[11px] font-semibold text-cyan-600 hover:underline cursor-pointer"
+                            >
+                              Edit
+                            </button>
+                          )}
+                        </div>
+                      )}
                     </MetaRow>
                     <MetaRow icon={<Calendar size={11} />} label={t("start_date")}>
                       {taskData.startDate ? <span className="font-semibold">{formatDate(taskData.startDate as string)}</span> : <span className="text-gray-400">—</span>}

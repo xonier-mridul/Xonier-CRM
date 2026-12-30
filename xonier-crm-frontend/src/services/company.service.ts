@@ -111,7 +111,40 @@ const CompanyService = {
   getCompanyLogo: async (): Promise<Blob> => {
     const response = await api.get("/companies/me/logo", { responseType: "blob" });
     return response.data;
-  }
+  },
+
+  getProjectFieldHeaders: async (): Promise<Record<string, Record<string, string>>> => {
+    const response = await api.get("/companies/me/project-field-headers");
+    return response.data?.data?.projectFieldHeaders ?? {};
+  },
+
+  getProjectFieldConfigs: async (): Promise<
+    Record<
+      string,
+      {
+        labels: Record<string, string>;
+        hiddenFields: string[];
+        extraFields: Array<{ key: string; label: string; type: string }>;
+      }
+    >
+  > => {
+    const response = await api.get("/companies/me/project-field-headers");
+    return response.data?.data?.projectFieldConfigs ?? {};
+  },
+
+  updateProjectFieldConfigs: async (
+    projectFieldConfigs: Record<
+      string,
+      {
+        labels: Record<string, string>;
+        hiddenFields: string[];
+        extraFields: Array<{ key: string; label: string; type: string }>;
+      }
+    >,
+  ) => {
+    const response = await api.put("/companies/me/project-field-headers", { projectFieldConfigs });
+    return response.data?.data?.projectFieldConfigs ?? {};
+  },
   
 };
 

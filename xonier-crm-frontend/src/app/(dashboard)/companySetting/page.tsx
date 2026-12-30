@@ -14,6 +14,7 @@ import { useCompanySettings } from "@/src/hooks/useCompanySetting";
 import { CompanySettingUpdatePayload } from "@/src/types/companySetting/company.types";
 import PhoneInputField from "@/src/components/common/PhoneInput";
 import CompanyService from "@/src/services/company.service";
+import ProjectFieldHeadersConfig from "@/src/components/pages/companySetting/ProjectFieldHeadersConfig";
 import { toast } from "react-toastify";
 import { AxiosError } from "axios";
 import { setCompanyCurrency } from "@/src/app/utils/currency.utils";
@@ -602,6 +603,8 @@ const CompanySettingsPage = () => {
           </button>
         </div>
       </form>
+
+      <ProjectFieldHeadersConfig />
     </div>
   );
 };

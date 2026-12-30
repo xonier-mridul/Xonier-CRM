@@ -1,7 +1,8 @@
 # app/routers/company_router.py
 from fastapi import APIRouter, Depends, Request, Query, File, UploadFile
 from fastapi.responses import StreamingResponse
-from typing import Optional
+from pydantic import BaseModel, Field
+from typing import Any, Dict, Optional
 from app.schemas.company_schema import (
     CompanyCreateSchema,
     CompanySelfRegisterSchema,
@@ -16,10 +17,18 @@ from app.schemas.company_schema import (
 from app.core.enums import COMPANY_STATUS, COUNTRY_CODE, NUMBER_OF_EMPLOYEES
 from app.core.dependencies import Dependencies
 from app.controllers.company_controller import CompanyController
+from app.services.company_project_headers_service import ProjectFieldHeadersService
+from app.utils.custom_response import successResponse
 
 router = APIRouter()
 dependencies = Dependencies()
 controller = CompanyController()
+project_headers_service = ProjectFieldHeadersService()
+
+
+class ProjectFieldHeadersSchema(BaseModel):
+    projectFieldHeaders: Optional[Dict[str, Dict[str, str]]] = None
+    projectFieldConfigs: Optional[Dict[str, Any]] = None
 
 admin_only = [
     Depends(dependencies.authorized),
@@ -68,6 +77,24 @@ async def get_current_company_settings(request: Request):
 @router.patch("/me/settings", dependencies=[Depends(dependencies.authorized), Depends(dependencies.company_active), Depends(dependencies.company_context), Depends(dependencies.onlyForCompanyAdmin)])
 async def update_current_company_settings(request: Request, payload: CompanySettingsUpdateSchema):
     return await controller.update_current_company_settings(request=request, payload=payload)
+
+
+@router.get("/me/project-field-headers", dependencies=[Depends(dependencies.authorized), Depends(dependencies.company_active), Depends(dependencies.company_context)])
+async def get_project_field_headers(request: Request):
+    company = getattr(request.state, "company", None)
+    data = await project_headers_service.get_headers(getattr(company, "id", None))
+    return successResponse(200, "Project field headers fetched", data)
+
+
+@router.put("/me/project-field-headers", dependencies=[Depends(dependencies.authorized), Depends(dependencies.company_active), Depends(dependencies.company_context), Depends(dependencies.onlyForCompanyAdmin)])
+async def update_project_field_headers(request: Request, payload: ProjectFieldHeadersSchema):
+    company = getattr(request.state, "company", None)
+    data = await project_headers_service.update_headers(
+        getattr(company, "id", None),
+        project_field_headers=payload.projectFieldHeaders,
+        project_field_configs=payload.projectFieldConfigs,
+    )
+    return successResponse(200, "Project field headers updated", data)
 
 
 @router.post("/me/logo", dependencies=[Depends(dependencies.authorized), Depends(dependencies.company_active), Depends(dependencies.company_context), Depends(dependencies.onlyForCompanyAdmin)])
